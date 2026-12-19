@@ -1,0 +1,63 @@
+name: Build VHS-Sh1 APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 17 (API 37) SDK & Build Tools
+        run: |
+          yes | sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Build Debug APK and run unit tests
+        run: ./gradlew testDebugUnitTest assembleDebug
+
+      - name: Copy APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VHS-Sh1-debug-apk
+          path: VHS-Sh1-debug.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: VHS-Sh1 v1.0.0 (Android 17 / Xiaomi 17T Pro)
+          files: VHS-Sh1-debug.apk
+          generate_release_notes: false
+          body: |
+            Autentična VHS kamera za Android 17 (API 37) / Xiaomi 17T Pro.
+
+            - **PAL 50i / NTSC 60i** prekidač (zadano PAL 50i)
+            - **SP / LP / EP (SLP)** modovi brzine vrpce
+            - **0.6× / 1× / 5× / prednja** kamera
+            - Višefazni OpenGL ES 3.0 YIQ shader (chroma bleed/delay, ringing, field-weave interlacing, jitter, head-switching noise, oxide dropouts, CCD vertical smear, Tracking + REC/STOP glitch)
+            - Real-time VHS audio DSP (band-pass, saturacija, AGC pumpanje, wow & flutter, tape hiss)
+            - Pixel-matrix OSD spržen u sliku s **nezavisnim prekidačem za isključivanje datuma** i odabirom godine
