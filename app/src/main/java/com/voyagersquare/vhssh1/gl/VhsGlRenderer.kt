@@ -20,10 +20,7 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.exp
-import kotlin.math.roundToInt
 
 /**
  * Dedicated GL thread managing the full multi-pass VHS pipeline:
@@ -340,34 +337,29 @@ class VhsGlRenderer(
             GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, osdRenderer.bitmap, 0)
         }
 
-        // Detect if SurfaceTexture's transform matrix already embeds a 90°/270° rotation
-        // so we never double-rotate on MediaTek / Xiaomi HyperOS Camera2 HALs.
-        val matrixHasAxisSwap = abs(texMatrix[0]) < 0.2f && abs(texMatrix[1]) > 0.8f
-        val matrixAngleDeg = if (matrixHasAxisSwap) {
-            val raw = (atan2(texMatrix[1].toDouble(), texMatrix[0].toDouble()) * 180.0 / PI).roundToInt()
-            ((raw % 360) + 360) % 360
-        } else 0
-
-        val autoRotDeg = if (isFrontCamera) {
-            (sensorOrientation + displayRotationDegrees - matrixAngleDeg + 720) % 360
-        } else {
-            (sensorOrientation - displayRotationDegrees - matrixAngleDeg + 720) % 360
-        }
-        val rotDeg = curSettings.rotationOverride.extraDegrees ?: autoRotDeg
+        // Exact determinant-aware SurfaceTexture transform cancellation (fixes det=-1 Y-flip sign reversal!)
+        val rotResult = computeCameraUvRotation(
+            sensorOrientation = sensorOrientation,
+            displayRotationDegrees = displayRotationDegrees,
+            isFrontCamera = isFrontCamera,
+            texMatrix = texMatrix,
+            overrideDegrees = curSettings.rotationOverride.extraDegrees
+        )
+        val rotDeg = rotResult.finalUvRotDeg
         val rotRad = (rotDeg * PI / 180.0).toFloat()
 
-        val dbg = "S:$sensorOrientation D:$displayRotationDegrees M:$matrixAngleDeg → ${rotDeg}°"
+        val dbg = "S:$sensorOrientation D:$displayRotationDegrees M:${rotResult.matrixAngleDeg}(${if (rotResult.det < 0f) "-" else "+"}) → ${rotDeg}°"
         if (dbg != lastRotDebug) {
             lastRotDebug = dbg
-            Log.i(TAG, "Camera rotation: $dbg (override=${curSettings.rotationOverride.label})")
+            Log.i(TAG, "Camera rotation: $dbg (base=${rotResult.baseDeg} override=${curSettings.rotationOverride.label})")
             onRotationDebugUpdated(dbg)
         }
 
-        // Compute aspect-preserving 4:3 crop
+        // Compute aspect-preserving 4:3 crop from logical screen-space baseDeg (not raw cancelled rotDeg)
         val rawW = cameraFrameSize.width.toFloat()
         val rawH = cameraFrameSize.height.toFloat()
-        val orientedW = if (rotDeg == 90 || rotDeg == 270) rawH else rawW
-        val orientedH = if (rotDeg == 90 || rotDeg == 270) rawW else rawH
+        val orientedW = if (rotResult.baseDeg == 90 || rotResult.baseDeg == 270) rawH else rawW
+        val orientedH = if (rotResult.baseDeg == 90 || rotResult.baseDeg == 270) rawW else rawH
         val srcAspect = orientedW / orientedH
         val targetAspect = 4.0f / 3.0f
         val cropX = if (srcAspect > targetAspect) targetAspect / srcAspect else 1.0f

@@ -37,25 +37,24 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug
 
       - name: Copy APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.1.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.2.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VHS-Sh1-v1.0.1-apk
-          path: VHS-Sh1-v1.0.1.apk
+          name: VHS-Sh1-v1.0.2-apk
+          path: VHS-Sh1-v1.0.2.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: VHS-Sh1 v1.0.1 (Android 17 / Xiaomi 17T Pro)
-          files: VHS-Sh1-v1.0.1.apk
+          tag_name: v1.0.2
+          name: VHS-Sh1 v1.0.2 (Fix orijentacije + 1988 VHS kalibracija)
+          files: VHS-Sh1-v1.0.2.apk
           generate_release_notes: false
           body: |
-            Dorada prema stvarnim VHS referencama iz 1988. + popravak orijentacije + ekspozicija (-/+ EV).
+            Popravljen predznak poništavanja rotacije u `SurfaceTexture` matrici (`det < 0` zbog Y-flipa), koji je uzrokovao rotaciju od 90° u v1.0.0 i 180° u v1.0.1 na Xiaomi 17T Pro.
 
-            - **Popravljena orijentacija slike** (živi `DisplayListener`, detekcija rotacije u `SurfaceTexture` matrici + ručni `AUTO/0°/90°/180°/270°` u postavkama)
-            - **Hardverska ekspozicija `EV − / +`** (Camera2 `CONTROL_AE_EXPOSURE_COMPENSATION`, s resetom na `0.0` dodirom na vrijednost)
-            - **Slika podešena prema stvarnim 1988 VHS snimkama**: podignuta mliječna crna (`p1 ≈ 0.074`), sunčani highlight clip (`p99 ≈ 0.992`) + kremasti bloom/halacija, čišći dnevni šum u `SP`, autentičnija ~240 TVL mekoća i 629 kHz chroma bleed, tanja head-switching traka na dnu, suptilni zelenkasti blanking rub s lijeve strane
-            - **Ispravljen natpis** tipke prednje kamere (`PR.` umjesto odrezanog `SELF`)
+            - **Ispravljen `computeCameraUvRotation`** (testirano unit testovima za sve `det = ±1` i `0°/90°/180°/270°` kombinacije)
+            - **Ispravan 4:3 crop** na temelju logičkog `baseDeg` kuta
+            - Zadržana sva poboljšanja iz v1.0.1: 1988 VHS kalibracija, `EV − / +`, `PR.` tipka i ručni `ORIJENTACIJA` prekidač u `POST.`
