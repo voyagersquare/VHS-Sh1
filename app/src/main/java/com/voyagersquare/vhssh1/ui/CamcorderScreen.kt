@@ -95,6 +95,10 @@ fun CamcorderScreen(
     onExposureReset: () -> Unit,
     onTrackingChange: (Float) -> Unit,
     onToggleOsd: () -> Unit,
+    onToggleStatusMode: () -> Unit,
+    onToggleTapeSpeedOsd: () -> Unit,
+    onToggleBatteryOsd: () -> Unit,
+    onToggleCounterOsd: () -> Unit,
     onToggleDate: () -> Unit,
     onSelectYear: (Int?) -> Unit,
     onSelectRotation: (RotationOverride) -> Unit,
@@ -240,7 +244,10 @@ fun CamcorderScreen(
         ) {
             SettingsOverlay(
                 uiState = uiState,
-                onToggleOsd = onToggleOsd,
+                onToggleStatusMode = onToggleStatusMode,
+                onToggleTapeSpeedOsd = onToggleTapeSpeedOsd,
+                onToggleBatteryOsd = onToggleBatteryOsd,
+                onToggleCounterOsd = onToggleCounterOsd,
                 onToggleDate = onToggleDate,
                 onSelectYear = onSelectYear,
                 onSelectRotation = onSelectRotation,
@@ -879,7 +886,10 @@ private fun TrackingBar(
 @Composable
 private fun SettingsOverlay(
     uiState: VhsUiState,
-    onToggleOsd: () -> Unit,
+    onToggleStatusMode: () -> Unit,
+    onToggleTapeSpeedOsd: () -> Unit,
+    onToggleBatteryOsd: () -> Unit,
+    onToggleCounterOsd: () -> Unit,
     onToggleDate: () -> Unit,
     onSelectYear: (Int?) -> Unit,
     onSelectRotation: (RotationOverride) -> Unit,
@@ -915,7 +925,7 @@ private fun SettingsOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "POSTAVKE KAMERE (v1.0.1)",
+                    text = "POSTAVKE KAMERE (v1.0.3)",
                     color = LedAmber,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -965,20 +975,57 @@ private fun SettingsOverlay(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("Prikaz OSD-a na snimci", color = TextMain, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                    Text("REC / STBY, SP/LP/EP, brojač, baterija", color = TextMuted, fontSize = 9.sp)
-                }
-                Switch(
-                    checked = uiState.settings.showOsd,
-                    onCheckedChange = { onToggleOsd() },
-                    colors = SwitchDefaults.colors(checkedThumbColor = LedGreen, checkedTrackColor = Color(0xFF204822))
+            // Independent top-left & top-right OSD element toggles
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    text = "OZNAKE NA SNIMCI (OSD)",
+                    color = TextMain,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
                 )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    CamKey(
+                        label = "STBY / REC",
+                        subLabel = "GORE LIJEVO",
+                        selected = uiState.settings.showStatusMode,
+                        accent = LedGreen,
+                        modifier = Modifier.weight(1f),
+                        onClick = onToggleStatusMode
+                    )
+                    CamKey(
+                        label = "SP / PAL",
+                        subLabel = "GORE LIJEVO",
+                        selected = uiState.settings.showTapeSpeedOsd,
+                        accent = LedGreen,
+                        modifier = Modifier.weight(1f),
+                        onClick = onToggleTapeSpeedOsd
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    CamKey(
+                        label = "BATERIJA",
+                        subLabel = "GORE DESNO",
+                        selected = uiState.settings.showBatteryOsd,
+                        accent = LedGreen,
+                        modifier = Modifier.weight(1f),
+                        onClick = onToggleBatteryOsd
+                    )
+                    CamKey(
+                        label = "BROJAČ",
+                        subLabel = "GORE DESNO",
+                        selected = uiState.settings.showCounterOsd,
+                        accent = LedGreen,
+                        modifier = Modifier.weight(1f),
+                        onClick = onToggleCounterOsd
+                    )
+                }
             }
 
             Row(
@@ -988,7 +1035,7 @@ private fun SettingsOverlay(
             ) {
                 Column {
                     Text("Datum i sat na snimci", color = TextMain, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                    Text("Nezavisno od OSD-a (uključeno / isključeno)", color = TextMuted, fontSize = 9.sp)
+                    Text("Dolje lijevo — nezavisno od ostalih oznaka", color = TextMuted, fontSize = 9.sp)
                 }
                 Switch(
                     checked = uiState.settings.showDate,

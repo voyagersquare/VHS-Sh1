@@ -326,7 +326,10 @@ class VhsGlRenderer(
                 tapeSpeed = speed,
                 tvStandard = std,
                 batteryPercent = batteryPercent,
-                showOsd = curSettings.showOsd,
+                showStatusMode = curSettings.showStatusMode,
+                showTapeSpeedOsd = curSettings.showTapeSpeedOsd,
+                showBatteryOsd = curSettings.showBatteryOsd,
+                showCounterOsd = curSettings.showCounterOsd,
                 showDate = curSettings.showDate,
                 yearOverride = curSettings.yearOverride,
                 blinkPhase = blink,
@@ -397,7 +400,10 @@ class VhsGlRenderer(
         GLES30.glUniform1i(GLES30.glGetUniformLocation(progPass2, "uOsdTex"), 2)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass2, "uFieldParity"), fieldParity)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass2, "uScanlines"), std.scanlines.toFloat())
-        val anyOsd = curSettings.showOsd || curSettings.showDate || nowMs < osdHintUntilMs
+        val anyOsd = curSettings.showOsd ||
+            curSettings.showDate ||
+            nowMs < osdHintUntilMs ||
+            kotlin.math.abs(curSettings.tracking) > 0.04f
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass2, "uOsdEnabled"), if (anyOsd) 1f else 0f)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 

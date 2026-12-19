@@ -158,13 +158,19 @@ data class VhsSettings(
     val tvStandard: TvStandard = TvStandard.PAL_50I,
     val tapeSpeed: TapeSpeed = TapeSpeed.SP,
     val tracking: Float = 0.0f, // -1.0 .. 1.0 (0 = aligned)
-    val showOsd: Boolean = true,
-    val showDate: Boolean = true,
+    val showStatusMode: Boolean = true,   // Top-left: REC ● / STBY
+    val showTapeSpeedOsd: Boolean = true, // Top-left: SP / LP / EP + PAL / NTSC
+    val showBatteryOsd: Boolean = true,   // Top-right: Battery icon
+    val showCounterOsd: Boolean = true,   // Top-right: Tape counter 0:00:00
+    val showDate: Boolean = true,         // Bottom-left: Date & time
     val yearOverride: Int? = 1996, // Default retro year; null uses current system year
     val lens: LensOption = LensOption.MAIN,
     val exposureIndex: Int = 0, // Hardware Camera2 AE compensation step index
     val rotationOverride: RotationOverride = RotationOverride.AUTO
 ) {
+    val showOsd: Boolean
+        get() = showStatusMode || showTapeSpeedOsd || showBatteryOsd || showCounterOsd
+
     fun effectiveYear(): Int = yearOverride ?: LocalDate.now().year
 }
 

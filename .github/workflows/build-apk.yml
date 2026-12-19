@@ -37,24 +37,26 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug
 
       - name: Copy APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.2.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.3.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VHS-Sh1-v1.0.2-apk
-          path: VHS-Sh1-v1.0.2.apk
+          name: VHS-Sh1-v1.0.3-apk
+          path: VHS-Sh1-v1.0.3.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
-          name: VHS-Sh1 v1.0.2 (Fix orijentacije + 1988 VHS kalibracija)
-          files: VHS-Sh1-v1.0.2.apk
+          tag_name: v1.0.3
+          name: VHS-Sh1 v1.0.3 (Nezavisni OSD prekidači)
+          files: VHS-Sh1-v1.0.3.apk
           generate_release_notes: false
           body: |
-            Popravljen predznak poništavanja rotacije u `SurfaceTexture` matrici (`det < 0` zbog Y-flipa), koji je uzrokovao rotaciju od 90° u v1.0.0 i 180° u v1.0.1 na Xiaomi 17T Pro.
+            Dodani nezavisni prekidači za svaku OSD oznaku na snimci (u `POST.` izborniku):
 
-            - **Ispravljen `computeCameraUvRotation`** (testirano unit testovima za sve `det = ±1` i `0°/90°/180°/270°` kombinacije)
-            - **Ispravan 4:3 crop** na temelju logičkog `baseDeg` kuta
-            - Zadržana sva poboljšanja iz v1.0.1: 1988 VHS kalibracija, `EV − / +`, `PR.` tipka i ručni `ORIJENTACIJA` prekidač u `POST.`
+            - **Gore lijevo:** `STBY / REC` (posebno) i `SP / LP / EP · PAL / NTSC` (posebno)
+            - **Gore desno:** `BATERIJA` (posebno) i `BROJAČ 0:00:00` (posebno)
+            - **Dolje lijevo:** `Datum i sat` (posebno)
+            - Brzi gumb **`OSD`** na desnom panelu gasi/pali sve 4 gornje oznake odjednom.
+            - Kad se gornji red sakrije (npr. `STBY/REC` ili `BATERIJA`), donji se automatski pomakne na uredno mjesto.

@@ -210,7 +210,41 @@ class MainActivity : ComponentActivity() {
                     glRenderer.updateSettings(updated)
                 },
                 onToggleOsd = {
-                    val updated = uiState.value.settings.copy(showOsd = !uiState.value.settings.showOsd)
+                    val enableAll = !uiState.value.settings.showOsd
+                    val updated = uiState.value.settings.copy(
+                        showStatusMode = enableAll,
+                        showTapeSpeedOsd = enableAll,
+                        showBatteryOsd = enableAll,
+                        showCounterOsd = enableAll
+                    )
+                    uiState.update { it.copy(settings = updated) }
+                    glRenderer.updateSettings(updated)
+                },
+                onToggleStatusMode = {
+                    val updated = uiState.value.settings.copy(
+                        showStatusMode = !uiState.value.settings.showStatusMode
+                    )
+                    uiState.update { it.copy(settings = updated) }
+                    glRenderer.updateSettings(updated)
+                },
+                onToggleTapeSpeedOsd = {
+                    val updated = uiState.value.settings.copy(
+                        showTapeSpeedOsd = !uiState.value.settings.showTapeSpeedOsd
+                    )
+                    uiState.update { it.copy(settings = updated) }
+                    glRenderer.updateSettings(updated)
+                },
+                onToggleBatteryOsd = {
+                    val updated = uiState.value.settings.copy(
+                        showBatteryOsd = !uiState.value.settings.showBatteryOsd
+                    )
+                    uiState.update { it.copy(settings = updated) }
+                    glRenderer.updateSettings(updated)
+                },
+                onToggleCounterOsd = {
+                    val updated = uiState.value.settings.copy(
+                        showCounterOsd = !uiState.value.settings.showCounterOsd
+                    )
                     uiState.update { it.copy(settings = updated) }
                     glRenderer.updateSettings(updated)
                 },

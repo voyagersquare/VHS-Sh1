@@ -31,7 +31,10 @@ class OsdBitmapRenderer(
         tapeSpeed: TapeSpeed,
         tvStandard: TvStandard,
         batteryPercent: Int,
-        showOsd: Boolean,
+        showStatusMode: Boolean,
+        showTapeSpeedOsd: Boolean,
+        showBatteryOsd: Boolean,
+        showCounterOsd: Boolean,
         showDate: Boolean,
         yearOverride: Int?,
         blinkPhase: Boolean,
@@ -40,8 +43,8 @@ class OsdBitmapRenderer(
     ) {
         pixels.fill(Color.TRANSPARENT)
 
-        if (showOsd) {
-            // Top-left: REC ● / STBY + tape speed
+        // Top-left: REC ● / STBY
+        if (showStatusMode) {
             if (isRecording) {
                 if (blinkPhase) {
                     drawFilledCircle(26, 23, 5, RED_OSD, outline = BLACK_OUTLINE)
@@ -50,39 +53,47 @@ class OsdBitmapRenderer(
             } else {
                 drawText("STBY", 22, 17, WHITE_OSD, scale = 2)
             }
+        }
 
-            // Second line top-left: tape speed & standard
-            drawText(tapeSpeed.label, 22, 36, WHITE_OSD, scale = 2)
+        // Top-left: tape speed & standard (moves up neatly if STBY/REC is hidden)
+        if (showTapeSpeedOsd) {
+            val speedY = if (showStatusMode) 36 else 17
+            drawText(tapeSpeed.label, 22, speedY, WHITE_OSD, scale = 2)
             if (tapeSpeed == TapeSpeed.EP) {
-                drawText("SLP", 52, 36, WHITE_OSD, scale = 2)
+                drawText("SLP", 52, speedY, WHITE_OSD, scale = 2)
             } else if (tvStandard == TvStandard.PAL_50I) {
-                drawText("PAL", 56, 36, AMBER_SOFT, scale = 1)
+                drawText("PAL", 56, speedY, AMBER_SOFT, scale = 1)
             } else {
-                drawText("NTSC", 56, 36, AMBER_SOFT, scale = 1)
+                drawText("NTSC", 56, speedY, AMBER_SOFT, scale = 1)
             }
+        }
 
-            // Top-right: Battery icon
+        // Top-right: Battery icon
+        if (showBatteryOsd) {
             drawBatteryIcon(width - 54, 17, batteryPercent)
+        }
 
-            // Tape counter below battery
+        // Top-right: Tape counter (moves up neatly if battery icon is hidden)
+        if (showCounterOsd) {
+            val counterY = if (showBatteryOsd) 36 else 17
             val totalSec = (elapsedMs / 1000L).coerceAtLeast(0L)
             val hrs = totalSec / 3600L
             val mins = (totalSec % 3600L) / 60L
             val secs = totalSec % 60L
             val counter = String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
-            drawText(counter, width - 22 - textWidth(counter, 2), 36, WHITE_OSD, scale = 2)
+            drawText(counter, width - 22 - textWidth(counter, 2), counterY, WHITE_OSD, scale = 2)
+        }
 
-            // Brief tracking adjustment bar like an old VCR/camcorder
-            if (kotlin.math.abs(trackingOffset) > 0.04f) {
-                drawText("TRK", 22, height - 66, GREEN_OSD, scale = 1)
-                val barX = 48
-                val barY = height - 66
-                val barW = 80
-                fillRect(barX - 1, barY - 1, barW + 2, 9, BLACK_OUTLINE)
-                fillRect(barX, barY, barW, 7, Color.argb(140, 20, 40, 20))
-                val knobX = barX + (((trackingOffset + 1f) * 0.5f) * (barW - 6)).toInt()
-                fillRect(knobX.coerceIn(barX, barX + barW - 6), barY, 6, 7, GREEN_OSD)
-            }
+        // Brief tracking adjustment bar like an old VCR/camcorder
+        if (kotlin.math.abs(trackingOffset) > 0.04f) {
+            drawText("TRK", 22, height - 66, GREEN_OSD, scale = 1)
+            val barX = 48
+            val barY = height - 66
+            val barW = 80
+            fillRect(barX - 1, barY - 1, barW + 2, 9, BLACK_OUTLINE)
+            fillRect(barX, barY, barW, 7, Color.argb(140, 20, 40, 20))
+            val knobX = barX + (((trackingOffset + 1f) * 0.5f) * (barW - 6)).toInt()
+            fillRect(knobX.coerceIn(barX, barX + barW - 6), barY, 6, 7, GREEN_OSD)
         }
 
         if (osdModeHint != null) {

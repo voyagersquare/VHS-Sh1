@@ -44,6 +44,10 @@ class VhsAudioDspTest {
         assertEquals(TvStandard.PAL_50I, s.tvStandard)
         assertEquals(TapeSpeed.SP, s.tapeSpeed)
         assertTrue(s.showOsd)
+        assertTrue(s.showStatusMode)
+        assertTrue(s.showTapeSpeedOsd)
+        assertTrue(s.showBatteryOsd)
+        assertTrue(s.showCounterOsd)
         assertTrue(s.showDate)
         assertEquals(1996, s.yearOverride)
 
@@ -51,5 +55,23 @@ class VhsAudioDspTest {
         assertTrue(noDate.showOsd)
         assertFalse(noDate.showDate)
         assertNotEquals(s.showDate, noDate.showDate)
+
+        val onlyBattery = s.copy(
+            showStatusMode = false,
+            showTapeSpeedOsd = false,
+            showCounterOsd = false
+        )
+        assertTrue(onlyBattery.showOsd)
+        assertTrue(onlyBattery.showBatteryOsd)
+
+        val clean = s.copy(
+            showStatusMode = false,
+            showTapeSpeedOsd = false,
+            showBatteryOsd = false,
+            showCounterOsd = false,
+            showDate = false
+        )
+        assertFalse(clean.showOsd)
+        assertFalse(clean.showDate)
     }
 }
