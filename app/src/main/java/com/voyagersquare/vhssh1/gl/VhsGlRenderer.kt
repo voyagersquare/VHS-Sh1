@@ -218,16 +218,14 @@ class VhsGlRenderer(
     fun release() {
         val handler = glHandler
         if (handler != null) {
-            val done = Object()
+            val done = java.util.concurrent.CountDownLatch(1)
             handler.post {
                 releaseGlResources()
-                synchronized(done) { done.notifyAll() }
+                done.countDown()
             }
-            synchronized(done) {
-                try {
-                    done.wait(1000)
-                } catch (_: InterruptedException) {
-                }
+            try {
+                done.await(1000, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
             }
         }
         glThread?.quitSafely()
