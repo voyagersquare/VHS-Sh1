@@ -108,10 +108,10 @@ void main() {
     vec3 bloom = max(b1 - vec3(0.70), vec3(0.0)) * 0.65 + max(b2 - vec3(0.76), vec3(0.0)) * 0.45;
     col += bloom * vec3(1.10, 0.98, 0.88) * uBloomStrength;
 
-    // 1980s/90s CCD limited dynamic range scaled by selected TapeFormat
-    col = clamp((col - 0.5) * 1.18 + 0.52, 0.0, 1.0);
+    // Softer vintage analog contrast (reduced punch + milky floor + gentle highlight ceiling)
+    col = clamp((col - 0.5) * 0.96 + 0.51, 0.0, 1.0);
     vec3 blackCol = vec3(uBlackLift, uBlackLift * 0.97, uBlackLift * 1.03);
-    col = mix(blackCol, vec3(1.0, 0.988, 0.972), pow(col, vec3(0.94)));
+    col = mix(blackCol, vec3(0.975, 0.965, 0.950), pow(col, vec3(0.96)));
 
     // Very subtle optical corner falloff (vintage zoom lens)
     float vig = 1.0 - smoothstep(0.32, 0.92, r2 * 1.38);

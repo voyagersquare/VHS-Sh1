@@ -1051,7 +1051,7 @@ private fun SettingsOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "POSTAVKE KAMERE (v1.0.4)",
+                    text = "POSTAVKE KAMERE (v1.0.5)",
                     color = LedAmber,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,

@@ -37,25 +37,24 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug
 
       - name: Copy APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.4.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.5.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VHS-Sh1-v1.0.4-apk
-          path: VHS-Sh1-v1.0.4.apk
+          name: VHS-Sh1-v1.0.5-apk
+          path: VHS-Sh1-v1.0.5.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.4
-          name: VHS-Sh1 v1.0.4 (Motorizirani zoom + VHS-C / S-VHS / 80S)
-          files: VHS-Sh1-v1.0.4.apk
+          tag_name: v1.0.5
+          name: VHS-Sh1 v1.0.5 (Blaga desaturacija i niži kontrast)
+          files: VHS-Sh1-v1.0.5.apk
           generate_release_notes: false
           body: |
-            Dodan glatki motorizirani zoom (`W / T`) i novi retro formati kamkordera:
+            Blago smanjena zasićenost boja i ukupni kontrast za prirodniji, mekši analogni VHS izgled:
 
-            - **Glatki motorizirani zoom (`W` / `T` klackalica)** — drži `W` za glatko oddaljavanje ili `T` za približavanje stalnom logaritamskom brzinom + glatki prijelaz kad tapneš `0.6× / 1× / 5×`
-            - **Ugrađena `W [||||] T` skala zuma** u samom OSD-u dok zumiraš
-            - **Diskretni zvuk servo motora zuma** u snimljenom audiju (može se isključiti u `POST.`)
-            - **4 autentična profila formata:** `VHS` (240 TVL), `VHS-C` (compact handycam), `S-VHS` (>400 TVL, čišći Y/C signal), `80S` (jači bloom, smear i mliječnije sjene) — svaki se kombinira sa `SP / LP / EP`!
+            - **Niža saturacija boja (~18%):** `SP 0.84`, `LP 0.78`, `EP 0.70` (skalirano kroz `VHS / VHS-C / S-VHS / 80S`)
+            - **Blaži ukupni kontrast:** nagib krivulje `1.18 → 0.96`, mekši vrh bijele (`0.975`), blago podignuta crna razina u svim formatima
+            - Zadržano sve iz v1.0.4: motorizirani `W / T` zoom, servo zvuk, `VHS-C / S-VHS / 80S` profili i nezavisni OSD prekidači

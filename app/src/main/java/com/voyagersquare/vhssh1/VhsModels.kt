@@ -81,7 +81,7 @@ enum class TapeSpeed(
         lineJitterPx = 0.42f,     // Subtle natural TBC-less wobble
         headSwitchLines = 4.5f,   // Thin bottom head-switching strip (matches refs 440-453)
         dropoutRate = 0.04f,
-        saturation = 1.02f,       // Primaries stay rich (red hat/van, blue jacket) while shadows stay neutral
+        saturation = 0.84f,       // Slightly desaturated natural VHS color balance
         videoBitrateBps = 6_500_000,
         audioHighPassHz = 75f,
         audioLowPassHz = 9_500f,
@@ -104,7 +104,7 @@ enum class TapeSpeed(
         lineJitterPx = 0.95f,
         headSwitchLines = 6.5f,
         dropoutRate = 0.16f,
-        saturation = 0.95f,
+        saturation = 0.78f,
         videoBitrateBps = 4_800_000,
         audioHighPassHz = 95f,
         audioLowPassHz = 7_200f,
@@ -127,7 +127,7 @@ enum class TapeSpeed(
         lineJitterPx = 1.85f,
         headSwitchLines = 9.0f,
         dropoutRate = 0.38f,
-        saturation = 0.86f,
+        saturation = 0.70f,
         videoBitrateBps = 3_400_000,
         audioHighPassHz = 120f,
         audioLowPassHz = 5_200f,
@@ -175,7 +175,7 @@ enum class TapeFormat(
         headSwitchMul = 1.00f,
         dropoutMul = 1.00f,
         saturationMul = 1.00f,
-        blackLift = 0.068f,
+        blackLift = 0.082f,
         bloomStrength = 0.48f,
         smearStrength = 0.075f,
         audioHighBoostHz = 0f,
@@ -196,7 +196,7 @@ enum class TapeFormat(
         headSwitchMul = 1.12f,
         dropoutMul = 1.35f,
         saturationMul = 1.06f,
-        blackLift = 0.074f,
+        blackLift = 0.088f,
         bloomStrength = 0.56f,
         smearStrength = 0.095f,
         audioHighBoostHz = -600f,
@@ -217,7 +217,7 @@ enum class TapeFormat(
         headSwitchMul = 0.72f,
         dropoutMul = 0.45f,
         saturationMul = 1.04f,
-        blackLift = 0.044f,
+        blackLift = 0.056f,
         bloomStrength = 0.30f,
         smearStrength = 0.042f,
         audioHighBoostHz = 2_000f,
@@ -238,7 +238,7 @@ enum class TapeFormat(
         headSwitchMul = 1.28f,
         dropoutMul = 1.50f,
         saturationMul = 0.90f,
-        blackLift = 0.095f,       // Milkier 80s tube blacks
+        blackLift = 0.108f,       // Milkier 80s tube blacks
         bloomStrength = 0.72f,    // Stronger vintage halation
         smearStrength = 0.130f,   // Prominent bright-light smear
         audioHighBoostHz = -1_100f,
