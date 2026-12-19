@@ -37,24 +37,25 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug
 
       - name: Copy APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.5.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.6.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VHS-Sh1-v1.0.5-apk
-          path: VHS-Sh1-v1.0.5.apk
+          name: VHS-Sh1-v1.0.6-apk
+          path: VHS-Sh1-v1.0.6.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.5
-          name: VHS-Sh1 v1.0.5 (Blaga desaturacija i niži kontrast)
-          files: VHS-Sh1-v1.0.5.apk
+          tag_name: v1.0.6
+          name: VHS-Sh1 v1.0.6 (Plastična leća i glađa slika)
+          files: VHS-Sh1-v1.0.6.apk
           generate_release_notes: false
           body: |
-            Blago smanjena zasićenost boja i ukupni kontrast za prirodniji, mekši analogni VHS izgled:
+            Glađa slika s efektom plastične leće kamkordera prema 12 novih VHS referenci iz 1989.:
 
-            - **Niža saturacija boja (~18%):** `SP 0.84`, `LP 0.78`, `EP 0.70` (skalirano kroz `VHS / VHS-C / S-VHS / 80S`)
-            - **Blaži ukupni kontrast:** nagib krivulje `1.18 → 0.96`, mekši vrh bijele (`0.975`), blago podignuta crna razina u svim formatima
-            - Zadržano sve iz v1.0.4: motorizirani `W / T` zoom, servo zvuk, `VHS-C / S-VHS / 80S` profili i nezavisni OSD prekidači
+            - **Bilateralno zaglađivanje sitnih detalja** (u Pass 1 prije OSD-a): topi sitne točkice, pore i oštrinu senzora telefona dok lica, oblici i tekst ostaju prirodno čitljivi
+            - **Efekt plastične leće:** blagi barrel distortion, radijalna mekoća (mekše prema rubovima), kremasta halacija i kromatska aberacija (skalirano za `VHS / VHS-C / S-VHS / 80S`)
+            - **Svileno analogno zrno:** uklonjene oštre 1×1 piksel "točkice", zamijenjeno horizontalno razvučenim, mekšim šumom magnetne vrpce (niži šum i ringing u `SP / LP / EP`)
+            - **OSD tekst ostaje oštar i čitljiv** jer se plastična leća i zaglađivanje primjenjuju prije ubacivanja OSD-a

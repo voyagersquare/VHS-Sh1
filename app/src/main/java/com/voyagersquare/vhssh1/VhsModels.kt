@@ -71,15 +71,15 @@ enum class TapeSpeed(
     SP(
         label = "SP",
         subLabel = "HI-FI",
-        lumaBlurPx = 1.95f,       // Real ~240 TVL horizontal softness (creamy, not razor-sharp)
-        verticalSoftness = 0.28f, // Subtle 1980s lens & interlace vertical softness
-        chromaBlurPx = 8.2f,      // Genuine 629 kHz "colour-under" horizontal smear
+        lumaBlurPx = 2.35f,       // Smooth ~240 TVL look without sharp smartphone micro-detail
+        verticalSoftness = 0.44f, // Creamy interlaced vertical blend (matches refs 471-548)
+        chromaBlurPx = 8.8f,      // Genuine 629 kHz "colour-under" horizontal smear
         chromaShiftPx = 2.4f,     // Classic rightward chroma lag
-        ringingAmount = 0.34f,    // Natural analog edge overshoot without cartoon halos
-        lumaNoise = 0.015f,       // Clean sunny-day SP oxide grain (mainly in dark shadows)
-        chromaNoise = 0.022f,     // Subtle color blotching in shadows
-        lineJitterPx = 0.42f,     // Subtle natural TBC-less wobble
-        headSwitchLines = 4.5f,   // Thin bottom head-switching strip (matches refs 440-453)
+        ringingAmount = 0.24f,    // Softer analog overshoot (less harsh outlines)
+        lumaNoise = 0.010f,       // Very smooth daylight oxide texture (no pepper dots)
+        chromaNoise = 0.015f,     // Subtle soft shadow blotching
+        lineJitterPx = 0.38f,     // Subtle natural TBC-less wobble
+        headSwitchLines = 4.5f,   // Thin bottom head-switching strip
         dropoutRate = 0.04f,
         saturation = 0.84f,       // Slightly desaturated natural VHS color balance
         videoBitrateBps = 6_500_000,
@@ -94,14 +94,14 @@ enum class TapeSpeed(
     LP(
         label = "LP",
         subLabel = "LONG",
-        lumaBlurPx = 2.45f,
-        verticalSoftness = 0.38f,
-        chromaBlurPx = 10.5f,
+        lumaBlurPx = 2.85f,
+        verticalSoftness = 0.54f,
+        chromaBlurPx = 11.2f,
         chromaShiftPx = 3.4f,
-        ringingAmount = 0.44f,
-        lumaNoise = 0.032f,
-        chromaNoise = 0.046f,
-        lineJitterPx = 0.95f,
+        ringingAmount = 0.32f,
+        lumaNoise = 0.022f,
+        chromaNoise = 0.032f,
+        lineJitterPx = 0.88f,
         headSwitchLines = 6.5f,
         dropoutRate = 0.16f,
         saturation = 0.78f,
@@ -117,16 +117,16 @@ enum class TapeSpeed(
     EP(
         label = "EP",
         subLabel = "SLP",
-        lumaBlurPx = 3.05f,
-        verticalSoftness = 0.48f,
-        chromaBlurPx = 13.0f,
+        lumaBlurPx = 3.45f,
+        verticalSoftness = 0.62f,
+        chromaBlurPx = 13.8f,
         chromaShiftPx = 4.6f,
-        ringingAmount = 0.52f,
-        lumaNoise = 0.062f,
-        chromaNoise = 0.088f,
-        lineJitterPx = 1.85f,
+        ringingAmount = 0.40f,
+        lumaNoise = 0.044f,
+        chromaNoise = 0.062f,
+        lineJitterPx = 1.75f,
         headSwitchLines = 9.0f,
-        dropoutRate = 0.38f,
+        dropoutRate = 0.36f,
         saturation = 0.70f,
         videoBitrateBps = 3_400_000,
         audioHighPassHz = 120f,
@@ -157,6 +157,7 @@ enum class TapeFormat(
     val blackLift: Float,
     val bloomStrength: Float,
     val smearStrength: Float,
+    val lensSoftness: Float,
     val audioHighBoostHz: Float,
     val audioHissMul: Float
 ) {
@@ -178,6 +179,7 @@ enum class TapeFormat(
         blackLift = 0.082f,
         bloomStrength = 0.48f,
         smearStrength = 0.075f,
+        lensSoftness = 1.00f,
         audioHighBoostHz = 0f,
         audioHissMul = 1.00f
     ),
@@ -199,6 +201,7 @@ enum class TapeFormat(
         blackLift = 0.088f,
         bloomStrength = 0.56f,
         smearStrength = 0.095f,
+        lensSoftness = 1.15f,
         audioHighBoostHz = -600f,
         audioHissMul = 1.20f
     ),
@@ -206,11 +209,11 @@ enum class TapeFormat(
         label = "S-VHS",
         osdBadge = "S-VHS",
         subLabel = "400 TVL",
-        lumaBlurMul = 0.48f,      // Real >400 TVL luminance carrier (5.4–7.0 MHz)
-        verticalSoftMul = 0.55f,
+        lumaBlurMul = 0.50f,      // Real >400 TVL luminance carrier (5.4–7.0 MHz)
+        verticalSoftMul = 0.58f,
         chromaBlurMul = 0.58f,    // Separated Y/C path reduces chroma smear
         chromaShiftMul = 0.52f,
-        ringingMul = 0.68f,
+        ringingMul = 0.70f,
         lumaNoiseMul = 0.52f,
         chromaNoiseMul = 0.55f,
         jitterMul = 0.60f,
@@ -220,6 +223,7 @@ enum class TapeFormat(
         blackLift = 0.056f,
         bloomStrength = 0.30f,
         smearStrength = 0.042f,
+        lensSoftness = 0.46f,     // Better glass optics on S-VHS camcorders
         audioHighBoostHz = 2_000f,
         audioHissMul = 0.65f
     ),
@@ -241,6 +245,7 @@ enum class TapeFormat(
         blackLift = 0.108f,       // Milkier 80s tube blacks
         bloomStrength = 0.72f,    // Stronger vintage halation
         smearStrength = 0.130f,   // Prominent bright-light smear
+        lensSoftness = 1.26f,     // Softest vintage molded lens feel
         audioHighBoostHz = -1_100f,
         audioHissMul = 1.40f
     )

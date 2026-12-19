@@ -412,6 +412,7 @@ class VhsGlRenderer(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass1, "uBlackLift"), fmt.blackLift)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass1, "uBloomStrength"), fmt.bloomStrength)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass1, "uSmearStrength"), fmt.smearStrength)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass1, "uLensSoftness"), fmt.lensSoftness)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
         // -------- PASS 2: True Interlace weave + OSD burn-in --------
