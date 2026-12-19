@@ -17,17 +17,18 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android 17 (API 37) SDK & Build Tools
         run: |
-          yes | sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          echo "Using sdkmanager: $SDKMANAGER (ANDROID_HOME=$SDK_ROOT)"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          yes | "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -36,21 +37,20 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug
 
       - name: Copy APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VHS-Sh1-debug-apk
-          path: VHS-Sh1-debug.apk
+          name: VHS-Sh1-v1.0.0-apk
+          path: VHS-Sh1-v1.0.0.apk
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.0
           name: VHS-Sh1 v1.0.0 (Android 17 / Xiaomi 17T Pro)
-          files: VHS-Sh1-debug.apk
+          files: VHS-Sh1-v1.0.0.apk
           generate_release_notes: false
           body: |
             Autentična VHS kamera za Android 17 (API 37) / Xiaomi 17T Pro.
