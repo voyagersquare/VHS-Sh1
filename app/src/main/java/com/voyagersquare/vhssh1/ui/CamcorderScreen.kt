@@ -13,7 +13,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -63,6 +66,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.voyagersquare.vhssh1.LensOption
 import com.voyagersquare.vhssh1.R
 import com.voyagersquare.vhssh1.RotationOverride
+import com.voyagersquare.vhssh1.TapeFormat
 import com.voyagersquare.vhssh1.TapeSpeed
 import com.voyagersquare.vhssh1.TvStandard
 import com.voyagersquare.vhssh1.VhsUiState
@@ -90,7 +94,11 @@ fun CamcorderScreen(
     onToggleRecord: () -> Unit,
     onSelectStandard: (TvStandard) -> Unit,
     onSelectSpeed: (TapeSpeed) -> Unit,
+    onSelectFormat: (TapeFormat) -> Unit,
     onSelectLens: (LensOption) -> Unit,
+    onZoomMotorStart: (Int) -> Unit,
+    onZoomMotorStop: () -> Unit,
+    onToggleZoomMotorSound: () -> Unit,
     onExposureDelta: (Int) -> Unit,
     onExposureReset: () -> Unit,
     onTrackingChange: (Float) -> Unit,
@@ -125,9 +133,10 @@ fun CamcorderScreen(
                     uiState = uiState,
                     onSelectStandard = onSelectStandard,
                     onSelectSpeed = onSelectSpeed,
+                    onSelectFormat = onSelectFormat,
                     onSelectLens = onSelectLens,
                     modifier = Modifier
-                        .width(120.dp)
+                        .width(126.dp)
                         .fillMaxHeight()
                 )
 
@@ -161,6 +170,8 @@ fun CamcorderScreen(
                     uiState = uiState,
                     trackingOpen = showTrackingDrawer,
                     onToggleRecord = onToggleRecord,
+                    onZoomMotorStart = onZoomMotorStart,
+                    onZoomMotorStop = onZoomMotorStop,
                     onExposureDelta = onExposureDelta,
                     onExposureReset = onExposureReset,
                     onToggleOsd = onToggleOsd,
@@ -168,7 +179,7 @@ fun CamcorderScreen(
                     onToggleTracking = { showTrackingDrawer = !showTrackingDrawer },
                     onToggleSettings = onToggleSettings,
                     modifier = Modifier
-                        .width(134.dp)
+                        .width(138.dp)
                         .fillMaxHeight()
                 )
             }
@@ -178,6 +189,7 @@ fun CamcorderScreen(
                     uiState = uiState,
                     onSelectStandard = onSelectStandard,
                     onSelectSpeed = onSelectSpeed,
+                    onSelectFormat = onSelectFormat,
                     onSelectLens = onSelectLens
                 )
 
@@ -211,6 +223,8 @@ fun CamcorderScreen(
                     uiState = uiState,
                     trackingOpen = showTrackingDrawer,
                     onToggleRecord = onToggleRecord,
+                    onZoomMotorStart = onZoomMotorStart,
+                    onZoomMotorStop = onZoomMotorStop,
                     onExposureDelta = onExposureDelta,
                     onExposureReset = onExposureReset,
                     onToggleOsd = onToggleOsd,
@@ -227,7 +241,7 @@ fun CamcorderScreen(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (isLandscape) 16.dp else 160.dp)
+                .padding(bottom = if (isLandscape) 16.dp else 184.dp)
         ) {
             TrackingBar(
                 tracking = uiState.settings.tracking,
@@ -244,6 +258,8 @@ fun CamcorderScreen(
         ) {
             SettingsOverlay(
                 uiState = uiState,
+                onSelectFormat = onSelectFormat,
+                onToggleZoomMotorSound = onToggleZoomMotorSound,
                 onToggleStatusMode = onToggleStatusMode,
                 onToggleTapeSpeedOsd = onToggleTapeSpeedOsd,
                 onToggleBatteryOsd = onToggleBatteryOsd,
@@ -307,6 +323,7 @@ private fun LeftDeck(
     uiState: VhsUiState,
     onSelectStandard: (TvStandard) -> Unit,
     onSelectSpeed: (TapeSpeed) -> Unit,
+    onSelectFormat: (TapeFormat) -> Unit,
     onSelectLens: (LensOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -315,10 +332,11 @@ private fun LeftDeck(
         modifier = modifier
             .background(PanelBg)
             .border(width = 1.dp, color = BorderSubtle)
-            .padding(horizontal = 9.dp, vertical = 12.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // Brand + PAL / NTSC
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "VHS-SH1",
@@ -328,7 +346,7 @@ private fun LeftDeck(
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 1.sp
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TvStandard.entries.forEach { std ->
                     CamKey(
@@ -345,27 +363,61 @@ private fun LeftDeck(
             }
         }
 
+        // Format Profile (VHS / VHS-C / S-VHS / 80S)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            SectionLabel("VKP / MOD")
-            TapeSpeed.entries.forEach { speed ->
-                CamKey(
-                    label = speed.label,
-                    subLabel = speed.subLabel,
-                    selected = uiState.settings.tapeSpeed == speed,
-                    accent = if (speed == TapeSpeed.EP) LedAmber else LedGreen,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectSpeed(speed)
+            SectionLabel("FORMAT")
+            TapeFormat.entries.chunked(2).forEach { pair ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    pair.forEach { fmt ->
+                        CamKey(
+                            label = fmt.label,
+                            selected = uiState.settings.tapeFormat == fmt,
+                            accent = if (fmt == TapeFormat.S_VHS) LedGreen else LedAmber,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectFormat(fmt)
+                            }
+                        )
                     }
-                )
+                }
             }
         }
 
+        // Tape Speed (SP / LP / EP compact row)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            SectionLabel("BRZINA VRPCE")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TapeSpeed.entries.forEach { speed ->
+                    CamKey(
+                        label = speed.label,
+                        selected = uiState.settings.tapeSpeed == speed,
+                        accent = if (speed == TapeSpeed.EP) LedAmber else LedGreen,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectSpeed(speed)
+                        }
+                    )
+                }
+            }
+        }
+
+        // Lens Presets (smooth glide on back cameras)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -403,6 +455,8 @@ private fun RightDeck(
     uiState: VhsUiState,
     trackingOpen: Boolean,
     onToggleRecord: () -> Unit,
+    onZoomMotorStart: (Int) -> Unit,
+    onZoomMotorStop: () -> Unit,
     onExposureDelta: (Int) -> Unit,
     onExposureReset: () -> Unit,
     onToggleOsd: () -> Unit,
@@ -416,11 +470,11 @@ private fun RightDeck(
         modifier = modifier
             .background(PanelBg)
             .border(width = 1.dp, color = BorderSubtle)
-            .padding(horizontal = 9.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Independent OSD & DATUM toggles side-by-side + Exposure row below
+        // Top: OSD / DAT + Exposure EV
         Column(
             verticalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.fillMaxWidth()
@@ -453,7 +507,6 @@ private fun RightDeck(
                 )
             }
 
-            // Hardware Exposure (- / + EV) compact bar
             ExposureStrip(
                 exposureEv = uiState.currentExposureEv,
                 onMinus = {
@@ -471,7 +524,7 @@ private fun RightDeck(
             )
         }
 
-        // Physical REC / STOP Button + timer
+        // Center: REC button + timer
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             RecButton(
                 isRecording = uiState.isRecording,
@@ -480,41 +533,147 @@ private fun RightDeck(
                     onToggleRecord()
                 }
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = if (uiState.isRecording) formatElapsed(uiState.recordingElapsedMs) else "STBY",
                 color = if (uiState.isRecording) LedRed else TextMuted,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
         }
 
-        // Bottom controls: Tracking & Settings
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        // Bottom: Motorized W/T Zoom Rocker + Tracking / Settings
+        Column(
+            verticalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            CamKey(
-                label = "TRK",
-                subLabel = String.format(Locale.US, "%+.1f", uiState.settings.tracking),
-                selected = trackingOpen || kotlin.math.abs(uiState.settings.tracking) > 0.05f,
-                accent = LedGreen,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleTracking()
-                }
+            ZoomRocker(
+                zoomRatio = uiState.currentZoomRatio,
+                isZooming = uiState.isZooming,
+                enabled = !uiState.settings.lens.isFront,
+                onZoomStart = onZoomMotorStart,
+                onZoomStop = onZoomMotorStop
             )
-            CamKey(
-                label = "POST.",
-                subLabel = if (uiState.settings.rotationOverride == RotationOverride.AUTO) "AUTO" else uiState.settings.rotationOverride.label,
-                selected = uiState.isSettingsOpen,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleSettings()
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                CamKey(
+                    label = "TRK",
+                    subLabel = String.format(Locale.US, "%+.1f", uiState.settings.tracking),
+                    selected = trackingOpen || kotlin.math.abs(uiState.settings.tracking) > 0.05f,
+                    accent = LedGreen,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleTracking()
+                    }
+                )
+                CamKey(
+                    label = "POST.",
+                    subLabel = uiState.settings.tapeFormat.label,
+                    selected = uiState.isSettingsOpen,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleSettings()
+                    }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Tactile spring-loaded camcorder W / T power-zoom rocker.
+ * Press & hold W to smoothly zoom wide, press & hold T to smoothly zoom tele.
+ */
+@Composable
+private fun ZoomRocker(
+    zoomRatio: Float,
+    isZooming: Boolean,
+    enabled: Boolean,
+    onZoomStart: (Int) -> Unit,
+    onZoomStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val border = when {
+        !enabled -> BorderSubtle.copy(alpha = 0.5f)
+        isZooming -> LedAmber
+        else -> BorderSubtle
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(ButtonIdleBg)
+            .border(1.dp, border, RoundedCornerShape(4.dp))
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = 34.dp, height = 30.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(if (enabled) Color(0xFF2B2B33) else Color(0xFF1A1A20))
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        onZoomStart(-1)
+                        waitForUpOrCancellation()
+                        onZoomStop()
+                    }
                 }
+        ) {
+            Text(
+                text = "W",
+                color = if (enabled) TextMain else TextMuted.copy(alpha = 0.4f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+            Text(
+                text = "ZOOM",
+                color = TextMuted,
+                fontSize = 7.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = String.format(Locale.US, "%.1f×", zoomRatio),
+                color = if (isZooming) LedAmber else TextMain,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = 34.dp, height = 30.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(if (enabled) Color(0xFF2B2B33) else Color(0xFF1A1A20))
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        onZoomStart(1)
+                        waitForUpOrCancellation()
+                        onZoomStop()
+                    }
+                }
+        ) {
+            Text(
+                text = "T",
+                color = if (enabled) TextMain else TextMuted.copy(alpha = 0.4f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
             )
         }
     }
@@ -542,18 +701,12 @@ private fun ExposureStrip(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(width = 28.dp, height = 30.dp)
+                .size(width = 28.dp, height = 28.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(Color(0xFF2B2B33))
                 .clickable(onClick = onMinus)
         ) {
-            Text(
-                text = "−",
-                color = TextMain,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
+            Text("−", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -561,12 +714,7 @@ private fun ExposureStrip(
                 .weight(1f)
                 .clickable(onClick = onReset)
         ) {
-            Text(
-                text = "EV",
-                color = TextMuted,
-                fontSize = 8.sp,
-                fontFamily = FontFamily.Monospace
-            )
+            Text("EV", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
             Text(
                 text = String.format(Locale.US, "%+.1f", exposureEv),
                 color = if (active) LedAmber else TextMain,
@@ -578,18 +726,12 @@ private fun ExposureStrip(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(width = 28.dp, height = 30.dp)
+                .size(width = 28.dp, height = 28.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(Color(0xFF2B2B33))
                 .clickable(onClick = onPlus)
         ) {
-            Text(
-                text = "+",
-                color = TextMain,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
+            Text("+", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -599,44 +741,39 @@ private fun PortraitTopBar(
     uiState: VhsUiState,
     onSelectStandard: (TvStandard) -> Unit,
     onSelectSpeed: (TapeSpeed) -> Unit,
+    onSelectFormat: (TapeFormat) -> Unit,
     onSelectLens: (LensOption) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(PanelBg)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "VHS-SH1",
-                color = LedAmber,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
+            Text("VHS-SH1", color = LedAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TvStandard.entries.forEach { std ->
                     CamKey(
                         label = std.label,
                         selected = uiState.settings.tvStandard == std,
                         enabled = !uiState.isRecording,
-                        modifier = Modifier.width(56.dp),
+                        modifier = Modifier.width(50.dp),
                         onClick = { onSelectStandard(std) }
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 TapeSpeed.entries.forEach { speed ->
                     CamKey(
                         label = speed.label,
                         selected = uiState.settings.tapeSpeed == speed,
-                        modifier = Modifier.width(46.dp),
+                        modifier = Modifier.width(40.dp),
                         onClick = { onSelectSpeed(speed) }
                     )
                 }
@@ -644,7 +781,21 @@ private fun PortraitTopBar(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            TapeFormat.entries.forEach { fmt ->
+                CamKey(
+                    label = fmt.label,
+                    selected = uiState.settings.tapeFormat == fmt,
+                    accent = if (fmt == TapeFormat.S_VHS) LedGreen else LedAmber,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectFormat(fmt) }
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             uiState.availableLenses.forEach { lens ->
                 CamKey(
@@ -663,6 +814,8 @@ private fun PortraitBottomDeck(
     uiState: VhsUiState,
     trackingOpen: Boolean,
     onToggleRecord: () -> Unit,
+    onZoomMotorStart: (Int) -> Unit,
+    onZoomMotorStop: () -> Unit,
     onExposureDelta: (Int) -> Unit,
     onExposureReset: () -> Unit,
     onToggleOsd: () -> Unit,
@@ -674,17 +827,31 @@ private fun PortraitBottomDeck(
         modifier = Modifier
             .fillMaxWidth()
             .background(PanelBg)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        ExposureStrip(
-            exposureEv = uiState.currentExposureEv,
-            onMinus = { onExposureDelta(-1) },
-            onPlus = { onExposureDelta(1) },
-            onReset = onExposureReset,
-            modifier = Modifier.width(180.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ZoomRocker(
+                zoomRatio = uiState.currentZoomRatio,
+                isZooming = uiState.isZooming,
+                enabled = !uiState.settings.lens.isFront,
+                onZoomStart = onZoomMotorStart,
+                onZoomStop = onZoomMotorStop,
+                modifier = Modifier.weight(1f)
+            )
+            ExposureStrip(
+                exposureEv = uiState.currentExposureEv,
+                onMinus = { onExposureDelta(-1) },
+                onPlus = { onExposureDelta(1) },
+                onReset = onExposureReset,
+                modifier = Modifier.weight(1f)
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -706,10 +873,7 @@ private fun PortraitBottomDeck(
                 modifier = Modifier.width(56.dp),
                 onClick = onToggleDate
             )
-            RecButton(
-                isRecording = uiState.isRecording,
-                onClick = onToggleRecord
-            )
+            RecButton(isRecording = uiState.isRecording, onClick = onToggleRecord)
             CamKey(
                 label = "TRK",
                 selected = trackingOpen || kotlin.math.abs(uiState.settings.tracking) > 0.05f,
@@ -728,25 +892,19 @@ private fun PortraitBottomDeck(
 }
 
 @Composable
-private fun RecButton(
-    isRecording: Boolean,
-    onClick: () -> Unit
-) {
+private fun RecButton(isRecording: Boolean, onClick: () -> Unit) {
     val pulse = rememberInfiniteTransition(label = "rec_pulse")
     val alpha by pulse.animateFloat(
         initialValue = 0.45f,
         targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 600),
-            repeatMode = RepeatMode.Reverse
-        ),
+        animationSpec = infiniteRepeatable(animation = tween(600), repeatMode = RepeatMode.Reverse),
         label = "rec_alpha"
     )
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(72.dp)
+            .size(68.dp)
             .clip(CircleShape)
             .background(Color(0xFF23232A))
             .border(
@@ -757,19 +915,9 @@ private fun RecButton(
             .clickable(onClick = onClick)
     ) {
         if (isRecording) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(LedRed)
-            )
+            Box(modifier = Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)).background(LedRed))
         } else {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(LedRed)
-            )
+            Box(modifier = Modifier.size(46.dp).clip(CircleShape).background(LedRed))
         }
     }
 }
@@ -804,21 +952,14 @@ private fun CamKey(
             .background(bg)
             .border(1.dp, border, RoundedCornerShape(4.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 3.dp, vertical = 6.dp)
+            .padding(horizontal = 3.dp, vertical = 5.dp)
     ) {
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1
-        )
+        Text(text = label, color = textColor, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
         if (subLabel != null) {
             Text(
                 text = subLabel,
                 color = if (selected && enabled) accent.copy(alpha = 0.85f) else TextMuted,
-                fontSize = 8.sp,
+                fontSize = 7.sp,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 1
             )
@@ -853,32 +994,15 @@ private fun TrackingBar(
                 fontFamily = FontFamily.Monospace
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "CENTAR",
-                    color = LedAmber,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.clickable { onTrackingChange(0f) }
-                )
-                Text(
-                    text = "ZATVORI",
-                    color = TextMuted,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.clickable(onClick = onClose)
-                )
+                Text("CENTAR", color = LedAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.clickable { onTrackingChange(0f) })
+                Text("ZATVORI", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.clickable(onClick = onClose))
             }
         }
         Slider(
             value = tracking,
             onValueChange = onTrackingChange,
             valueRange = -1f..1f,
-            colors = SliderDefaults.colors(
-                thumbColor = LedGreen,
-                activeTrackColor = LedGreen,
-                inactiveTrackColor = BorderSubtle
-            )
+            colors = SliderDefaults.colors(thumbColor = LedGreen, activeTrackColor = LedGreen, inactiveTrackColor = BorderSubtle)
         )
     }
 }
@@ -886,6 +1010,8 @@ private fun TrackingBar(
 @Composable
 private fun SettingsOverlay(
     uiState: VhsUiState,
+    onSelectFormat: (TapeFormat) -> Unit,
+    onToggleZoomMotorSound: () -> Unit,
     onToggleStatusMode: () -> Unit,
     onToggleTapeSpeedOsd: () -> Unit,
     onToggleBatteryOsd: () -> Unit,
@@ -910,7 +1036,7 @@ private fun SettingsOverlay(
     ) {
         Column(
             modifier = Modifier
-                .width(440.dp)
+                .width(460.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(PanelBg)
                 .border(1.5.dp, LedAmber, RoundedCornerShape(8.dp))
@@ -925,13 +1051,47 @@ private fun SettingsOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "POSTAVKE KAMERE (v1.0.3)",
+                    text = "POSTAVKE KAMERE (v1.0.4)",
                     color = LedAmber,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
                 CamKey(label = "OK", selected = true, onClick = onClose, modifier = Modifier.width(48.dp))
+            }
+
+            // Tape Format Profile
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("FORMAT KAMKORDERA", color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    TapeFormat.entries.forEach { fmt ->
+                        CamKey(
+                            label = fmt.label,
+                            subLabel = fmt.subLabel,
+                            selected = uiState.settings.tapeFormat == fmt,
+                            accent = if (fmt == TapeFormat.S_VHS) LedGreen else LedAmber,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSelectFormat(fmt) }
+                        )
+                    }
+                }
+            }
+
+            // Zoom motor audio toggle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Zvuk zum motora", color = TextMain, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Text("Diskretno zujanje servo motora dok držiš W / T", color = TextMuted, fontSize = 9.sp)
+                }
+                Switch(
+                    checked = uiState.settings.zoomMotorSoundEnabled,
+                    onCheckedChange = { onToggleZoomMotorSound() },
+                    colors = SwitchDefaults.colors(checkedThumbColor = LedGreen, checkedTrackColor = Color(0xFF204822))
+                )
             }
 
             // Orientation override + diagnostic info
@@ -943,10 +1103,7 @@ private fun SettingsOverlay(
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                     RotationOverride.entries.forEach { rot ->
                         CamKey(
                             label = rot.label,
@@ -959,7 +1116,6 @@ private fun SettingsOverlay(
                 }
             }
 
-            // Exposure row inside settings
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -975,56 +1131,16 @@ private fun SettingsOverlay(
                 )
             }
 
-            // Independent top-left & top-right OSD element toggles
+            // Independent OSD element toggles
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    text = "OZNAKE NA SNIMCI (OSD)",
-                    color = TextMain,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    CamKey(
-                        label = "STBY / REC",
-                        subLabel = "GORE LIJEVO",
-                        selected = uiState.settings.showStatusMode,
-                        accent = LedGreen,
-                        modifier = Modifier.weight(1f),
-                        onClick = onToggleStatusMode
-                    )
-                    CamKey(
-                        label = "SP / PAL",
-                        subLabel = "GORE LIJEVO",
-                        selected = uiState.settings.showTapeSpeedOsd,
-                        accent = LedGreen,
-                        modifier = Modifier.weight(1f),
-                        onClick = onToggleTapeSpeedOsd
-                    )
+                Text("OZNAKE NA SNIMCI (OSD)", color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    CamKey(label = "STBY / REC", subLabel = "GORE LIJEVO", selected = uiState.settings.showStatusMode, accent = LedGreen, modifier = Modifier.weight(1f), onClick = onToggleStatusMode)
+                    CamKey(label = "SP / PAL", subLabel = "GORE LIJEVO", selected = uiState.settings.showTapeSpeedOsd, accent = LedGreen, modifier = Modifier.weight(1f), onClick = onToggleTapeSpeedOsd)
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    CamKey(
-                        label = "BATERIJA",
-                        subLabel = "GORE DESNO",
-                        selected = uiState.settings.showBatteryOsd,
-                        accent = LedGreen,
-                        modifier = Modifier.weight(1f),
-                        onClick = onToggleBatteryOsd
-                    )
-                    CamKey(
-                        label = "BROJAČ",
-                        subLabel = "GORE DESNO",
-                        selected = uiState.settings.showCounterOsd,
-                        accent = LedGreen,
-                        modifier = Modifier.weight(1f),
-                        onClick = onToggleCounterOsd
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    CamKey(label = "BATERIJA", subLabel = "GORE DESNO", selected = uiState.settings.showBatteryOsd, accent = LedGreen, modifier = Modifier.weight(1f), onClick = onToggleBatteryOsd)
+                    CamKey(label = "BROJAČ", subLabel = "GORE DESNO", selected = uiState.settings.showCounterOsd, accent = LedGreen, modifier = Modifier.weight(1f), onClick = onToggleCounterOsd)
                 }
             }
 
@@ -1045,23 +1161,11 @@ private fun SettingsOverlay(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    text = "GODINA DATUMA (${uiState.settings.effectiveYear()}.)",
-                    color = TextMain,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
+                Text("GODINA DATUMA (${uiState.settings.effectiveYear()}.)", color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     items(years) { year ->
                         val label = year?.toString() ?: "SADA ($currentSystemYear)"
-                        val selected = uiState.settings.yearOverride == year
-                        CamKey(
-                            label = label,
-                            selected = selected,
-                            onClick = { onSelectYear(year) },
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        )
+                        CamKey(label = label, selected = uiState.settings.yearOverride == year, onClick = { onSelectYear(year) }, modifier = Modifier.padding(vertical = 2.dp))
                     }
                 }
             }
@@ -1071,18 +1175,8 @@ private fun SettingsOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "TRACKING: ${String.format(Locale.US, "%+.2f", uiState.settings.tracking)}",
-                    color = TextMuted,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                CamKey(
-                    label = "RESET TRK",
-                    selected = false,
-                    onClick = { onTrackingChange(0f) },
-                    modifier = Modifier.width(96.dp)
-                )
+                Text("TRACKING: ${String.format(Locale.US, "%+.2f", uiState.settings.tracking)}", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                CamKey(label = "RESET TRK", selected = false, onClick = { onTrackingChange(0f) }, modifier = Modifier.width(96.dp))
             }
         }
     }
@@ -1095,12 +1189,7 @@ private fun StatusToastOverlay(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    AnimatedVisibility(
-        visible = message != null,
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = modifier
-    ) {
+    AnimatedVisibility(visible = message != null, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         if (message != null) {
             Box(
                 modifier = Modifier
@@ -1110,12 +1199,7 @@ private fun StatusToastOverlay(
                     .clickable(onClick = onDismiss)
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text(
-                    text = message,
-                    color = TextMain,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+                Text(text = message, color = TextMain, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
             }
         }
     }
@@ -1123,58 +1207,21 @@ private fun StatusToastOverlay(
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        color = TextMuted,
-        fontSize = 8.sp,
-        fontWeight = FontWeight.Bold,
-        fontFamily = FontFamily.Monospace,
-        letterSpacing = 0.8.sp
-    )
+    Text(text = text, color = TextMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp)
 }
 
 @Composable
 private fun PermissionScreen(onRequestPermissions: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ChassisBg)
-            .padding(32.dp),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(ChassisBg).padding(32.dp), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier
-                .width(360.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(PanelBg)
-                .border(1.dp, LedAmber, RoundedCornerShape(8.dp))
-                .padding(24.dp)
+            modifier = Modifier.width(360.dp).clip(RoundedCornerShape(8.dp)).background(PanelBg).border(1.dp, LedAmber, RoundedCornerShape(8.dp)).padding(24.dp)
         ) {
-            Text(
-                text = stringResource(R.string.perm_title),
-                color = LedAmber,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = stringResource(R.string.perm_body),
-                color = TextMain,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center
-            )
-            Button(
-                onClick = onRequestPermissions,
-                colors = ButtonDefaults.buttonColors(containerColor = LedRed, contentColor = TextMain)
-            ) {
-                Text(
-                    text = stringResource(R.string.perm_grant),
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
+            Text(stringResource(R.string.perm_title), color = LedAmber, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.perm_body), color = TextMain, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Button(onClick = onRequestPermissions, colors = ButtonDefaults.buttonColors(containerColor = LedRed, contentColor = TextMain)) {
+                Text(stringResource(R.string.perm_grant), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1182,7 +1229,5 @@ private fun PermissionScreen(onRequestPermissions: () -> Unit) {
 
 private fun formatElapsed(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val mins = totalSec / 60L
-    val secs = totalSec % 60L
-    return String.format(Locale.US, "%02d:%02d", mins, secs)
+    return String.format(Locale.US, "%02d:%02d", totalSec / 60L, totalSec % 60L)
 }

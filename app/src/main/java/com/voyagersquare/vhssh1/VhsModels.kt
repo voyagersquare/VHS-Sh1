@@ -139,6 +139,113 @@ enum class TapeSpeed(
     )
 }
 
+enum class TapeFormat(
+    val label: String,
+    val osdBadge: String,
+    val subLabel: String,
+    val lumaBlurMul: Float,
+    val verticalSoftMul: Float,
+    val chromaBlurMul: Float,
+    val chromaShiftMul: Float,
+    val ringingMul: Float,
+    val lumaNoiseMul: Float,
+    val chromaNoiseMul: Float,
+    val jitterMul: Float,
+    val headSwitchMul: Float,
+    val dropoutMul: Float,
+    val saturationMul: Float,
+    val blackLift: Float,
+    val bloomStrength: Float,
+    val smearStrength: Float,
+    val audioHighBoostHz: Float,
+    val audioHissMul: Float
+) {
+    VHS(
+        label = "VHS",
+        osdBadge = "",
+        subLabel = "240 TVL",
+        lumaBlurMul = 1.00f,
+        verticalSoftMul = 1.00f,
+        chromaBlurMul = 1.00f,
+        chromaShiftMul = 1.00f,
+        ringingMul = 1.00f,
+        lumaNoiseMul = 1.00f,
+        chromaNoiseMul = 1.00f,
+        jitterMul = 1.00f,
+        headSwitchMul = 1.00f,
+        dropoutMul = 1.00f,
+        saturationMul = 1.00f,
+        blackLift = 0.068f,
+        bloomStrength = 0.48f,
+        smearStrength = 0.075f,
+        audioHighBoostHz = 0f,
+        audioHissMul = 1.00f
+    ),
+    VHS_C(
+        label = "VHS-C",
+        osdBadge = "C",
+        subLabel = "COMPACT",
+        lumaBlurMul = 1.12f,
+        verticalSoftMul = 1.15f,
+        chromaBlurMul = 1.14f,
+        chromaShiftMul = 1.12f,
+        ringingMul = 1.08f,
+        lumaNoiseMul = 1.22f,
+        chromaNoiseMul = 1.25f,
+        jitterMul = 1.28f,
+        headSwitchMul = 1.12f,
+        dropoutMul = 1.35f,
+        saturationMul = 1.06f,
+        blackLift = 0.074f,
+        bloomStrength = 0.56f,
+        smearStrength = 0.095f,
+        audioHighBoostHz = -600f,
+        audioHissMul = 1.20f
+    ),
+    S_VHS(
+        label = "S-VHS",
+        osdBadge = "S-VHS",
+        subLabel = "400 TVL",
+        lumaBlurMul = 0.48f,      // Real >400 TVL luminance carrier (5.4–7.0 MHz)
+        verticalSoftMul = 0.55f,
+        chromaBlurMul = 0.58f,    // Separated Y/C path reduces chroma smear
+        chromaShiftMul = 0.52f,
+        ringingMul = 0.68f,
+        lumaNoiseMul = 0.52f,
+        chromaNoiseMul = 0.55f,
+        jitterMul = 0.60f,
+        headSwitchMul = 0.72f,
+        dropoutMul = 0.45f,
+        saturationMul = 1.04f,
+        blackLift = 0.044f,
+        bloomStrength = 0.30f,
+        smearStrength = 0.042f,
+        audioHighBoostHz = 2_000f,
+        audioHissMul = 0.65f
+    ),
+    CAM_80S(
+        label = "80S",
+        osdBadge = "80S",
+        subLabel = "TUBE/CCD",
+        lumaBlurMul = 1.22f,
+        verticalSoftMul = 1.20f,
+        chromaBlurMul = 1.28f,
+        chromaShiftMul = 1.25f,
+        ringingMul = 0.90f,
+        lumaNoiseMul = 1.15f,
+        chromaNoiseMul = 1.30f,
+        jitterMul = 1.30f,
+        headSwitchMul = 1.28f,
+        dropoutMul = 1.50f,
+        saturationMul = 0.90f,
+        blackLift = 0.095f,       // Milkier 80s tube blacks
+        bloomStrength = 0.72f,    // Stronger vintage halation
+        smearStrength = 0.130f,   // Prominent bright-light smear
+        audioHighBoostHz = -1_100f,
+        audioHissMul = 1.40f
+    )
+}
+
 enum class LensOption(val label: String, val targetZoomRatio: Float, val isFront: Boolean = false) {
     ULTRA_WIDE("0.6×", 0.6f),
     MAIN("1×", 1.0f),
@@ -157,12 +264,14 @@ enum class RotationOverride(val label: String, val extraDegrees: Int?) {
 data class VhsSettings(
     val tvStandard: TvStandard = TvStandard.PAL_50I,
     val tapeSpeed: TapeSpeed = TapeSpeed.SP,
+    val tapeFormat: TapeFormat = TapeFormat.VHS,
     val tracking: Float = 0.0f, // -1.0 .. 1.0 (0 = aligned)
     val showStatusMode: Boolean = true,   // Top-left: REC ● / STBY
     val showTapeSpeedOsd: Boolean = true, // Top-left: SP / LP / EP + PAL / NTSC
     val showBatteryOsd: Boolean = true,   // Top-right: Battery icon
     val showCounterOsd: Boolean = true,   // Top-right: Tape counter 0:00:00
     val showDate: Boolean = true,         // Bottom-left: Date & time
+    val zoomMotorSoundEnabled: Boolean = true, // Subtle servo whine in audio during motorized zoom
     val yearOverride: Int? = 1996, // Default retro year; null uses current system year
     val lens: LensOption = LensOption.MAIN,
     val exposureIndex: Int = 0, // Hardware Camera2 AE compensation step index
@@ -183,6 +292,8 @@ data class VhsUiState(
     val availableLenses: List<LensOption> = listOf(LensOption.MAIN, LensOption.FRONT),
     val minZoomRatio: Float = 1.0f,
     val maxZoomRatio: Float = 5.0f,
+    val currentZoomRatio: Float = 1.0f,
+    val isZooming: Boolean = false,
     val minExposureIndex: Int = -12,
     val maxExposureIndex: Int = 12,
     val exposureStepEv: Float = 1f / 3f,

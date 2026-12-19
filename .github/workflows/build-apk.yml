@@ -37,26 +37,25 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug
 
       - name: Copy APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.3.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.4.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VHS-Sh1-v1.0.3-apk
-          path: VHS-Sh1-v1.0.3.apk
+          name: VHS-Sh1-v1.0.4-apk
+          path: VHS-Sh1-v1.0.4.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.3
-          name: VHS-Sh1 v1.0.3 (Nezavisni OSD prekidači)
-          files: VHS-Sh1-v1.0.3.apk
+          tag_name: v1.0.4
+          name: VHS-Sh1 v1.0.4 (Motorizirani zoom + VHS-C / S-VHS / 80S)
+          files: VHS-Sh1-v1.0.4.apk
           generate_release_notes: false
           body: |
-            Dodani nezavisni prekidači za svaku OSD oznaku na snimci (u `POST.` izborniku):
+            Dodan glatki motorizirani zoom (`W / T`) i novi retro formati kamkordera:
 
-            - **Gore lijevo:** `STBY / REC` (posebno) i `SP / LP / EP · PAL / NTSC` (posebno)
-            - **Gore desno:** `BATERIJA` (posebno) i `BROJAČ 0:00:00` (posebno)
-            - **Dolje lijevo:** `Datum i sat` (posebno)
-            - Brzi gumb **`OSD`** na desnom panelu gasi/pali sve 4 gornje oznake odjednom.
-            - Kad se gornji red sakrije (npr. `STBY/REC` ili `BATERIJA`), donji se automatski pomakne na uredno mjesto.
+            - **Glatki motorizirani zoom (`W` / `T` klackalica)** — drži `W` za glatko oddaljavanje ili `T` za približavanje stalnom logaritamskom brzinom + glatki prijelaz kad tapneš `0.6× / 1× / 5×`
+            - **Ugrađena `W [||||] T` skala zuma** u samom OSD-u dok zumiraš
+            - **Diskretni zvuk servo motora zuma** u snimljenom audiju (može se isključiti u `POST.`)
+            - **4 autentična profila formata:** `VHS` (240 TVL), `VHS-C` (compact handycam), `S-VHS` (>400 TVL, čišći Y/C signal), `80S` (jači bloom, smear i mliječnije sjene) — svaki se kombinira sa `SP / LP / EP`!

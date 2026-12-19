@@ -2,21 +2,17 @@ package com.voyagersquare.vhssh1.gl
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import com.voyagersquare.vhssh1.TapeFormat
 import com.voyagersquare.vhssh1.TapeSpeed
 import com.voyagersquare.vhssh1.TvStandard
 import java.time.LocalDateTime
 import java.util.Locale
+import kotlin.math.ln
 
 /**
  * Generates an authentic 1990s camcorder bitmap-matrix OSD (Panasonic / JVC / Sony style)
  * rendered onto an RGBA Bitmap at low virtual resolution so the pixels are then fed THROUGH
  * the YIQ composite chroma-bleed & halo GLSL shader — not pasted sharply on top.
- *
- * `showOsd` and `showDate` are independently toggleable so users can record:
- * - Full OSD + Date
- * - OSD without Date
- * - Only Date (classic home-video stamp)
- * - Completely clean tape image
  */
 class OsdBitmapRenderer(
     private val width: Int = 384,
@@ -29,6 +25,7 @@ class OsdBitmapRenderer(
         isRecording: Boolean,
         elapsedMs: Long,
         tapeSpeed: TapeSpeed,
+        tapeFormat: TapeFormat,
         tvStandard: TvStandard,
         batteryPercent: Int,
         showStatusMode: Boolean,
@@ -39,6 +36,10 @@ class OsdBitmapRenderer(
         yearOverride: Int?,
         blinkPhase: Boolean,
         trackingOffset: Float,
+        showZoomBar: Boolean = false,
+        zoomRatio: Float = 1.0f,
+        minZoom: Float = 0.6f,
+        maxZoom: Float = 10.0f,
         osdModeHint: String? = null
     ) {
         pixels.fill(Color.TRANSPARENT)
@@ -55,16 +56,25 @@ class OsdBitmapRenderer(
             }
         }
 
-        // Top-left: tape speed & standard (moves up neatly if STBY/REC is hidden)
+        // Top-left: tape speed, standard & format badge (moves up neatly if STBY/REC is hidden)
         if (showTapeSpeedOsd) {
             val speedY = if (showStatusMode) 36 else 17
             drawText(tapeSpeed.label, 22, speedY, WHITE_OSD, scale = 2)
             if (tapeSpeed == TapeSpeed.EP) {
                 drawText("SLP", 52, speedY, WHITE_OSD, scale = 2)
+                if (tapeFormat.osdBadge.isNotEmpty()) {
+                    drawText(tapeFormat.osdBadge, 94, speedY + 3, AMBER_SOFT, scale = 1)
+                }
             } else if (tvStandard == TvStandard.PAL_50I) {
                 drawText("PAL", 56, speedY, AMBER_SOFT, scale = 1)
+                if (tapeFormat.osdBadge.isNotEmpty()) {
+                    drawText(tapeFormat.osdBadge, 56, speedY + 9, WHITE_OSD, scale = 1)
+                }
             } else {
                 drawText("NTSC", 56, speedY, AMBER_SOFT, scale = 1)
+                if (tapeFormat.osdBadge.isNotEmpty()) {
+                    drawText(tapeFormat.osdBadge, 56, speedY + 9, WHITE_OSD, scale = 1)
+                }
             }
         }
 
@@ -82,6 +92,28 @@ class OsdBitmapRenderer(
             val secs = totalSec % 60L
             val counter = String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
             drawText(counter, width - 22 - textWidth(counter, 2), counterY, WHITE_OSD, scale = 2)
+        }
+
+        // Authentic camcorder W [||||  ] T motorized zoom gauge (appears while zooming)
+        if (showZoomBar) {
+            val barW = 104
+            val barH = 8
+            val bx = (width - barW) / 2
+            val by = 22
+            val safeMin = minZoom.coerceAtLeast(0.1f)
+            val safeMax = maxZoom.coerceAtLeast(safeMin + 0.1f)
+            val norm = (ln((zoomRatio.coerceIn(safeMin, safeMax) / safeMin).toDouble()) /
+                ln((safeMax / safeMin).toDouble())).toFloat().coerceIn(0f, 1f)
+
+            drawText("W", bx - 12, by, WHITE_OSD, scale = 1)
+            drawText("T", bx + barW + 6, by, WHITE_OSD, scale = 1)
+            fillRect(bx - 1, by - 1, barW + 2, barH + 2, BLACK_OUTLINE)
+            fillRect(bx, by, barW, barH, Color.argb(150, 20, 20, 24))
+            val fillW = (barW * norm).toInt().coerceIn(3, barW)
+            fillRect(bx, by + 1, fillW, barH - 2, WHITE_OSD)
+
+            val zoomText = String.format(Locale.US, "%.1fX", zoomRatio)
+            drawText(zoomText, (width - textWidth(zoomText, 1)) / 2, by + 12, AMBER_SOFT, scale = 1)
         }
 
         // Brief tracking adjustment bar like an old VCR/camcorder

@@ -86,6 +86,15 @@ class VhsGlRenderer(
     @Volatile
     private var recordingElapsedMs: Long = 0L
 
+    @Volatile
+    private var zoomRatio: Float = 1.0f
+    @Volatile
+    private var zoomMin: Float = 0.6f
+    @Volatile
+    private var zoomMax: Float = 10.0f
+    @Volatile
+    private var zoomBarUntilMs: Long = 0L
+
     private var glitchBurstStartMs: Long = -10_000L
     private var osdHintText: String? = null
     private var osdHintUntilMs: Long = 0L
@@ -118,10 +127,13 @@ class VhsGlRenderer(
     fun updateSettings(newSettings: VhsSettings) {
         val oldStandard = settings.tvStandard
         val oldSpeed = settings.tapeSpeed
+        val oldFormat = settings.tapeFormat
         val oldRot = settings.rotationOverride
         settings = newSettings
         if (oldStandard != newSettings.tvStandard) {
             showOsdHint(newSettings.tvStandard.label, 900L)
+        } else if (oldFormat != newSettings.tapeFormat) {
+            showOsdHint(newSettings.tapeFormat.label, 950L)
         } else if (oldSpeed != newSettings.tapeSpeed) {
             showOsdHint("${newSettings.tapeSpeed.label} MODE", 900L)
         } else if (oldRot != newSettings.rotationOverride) {
@@ -133,6 +145,13 @@ class VhsGlRenderer(
             }
             lastOsdUpdateMs = 0L
         }
+    }
+
+    fun updateZoomIndicator(ratio: Float, minZoom: Float, maxZoom: Float) {
+        zoomRatio = ratio
+        zoomMin = minZoom
+        zoomMax = maxZoom
+        zoomBarUntilMs = SystemClock.elapsedRealtime() + 1_250L
     }
 
     fun showExposureHint(ev: Float) {
@@ -316,7 +335,9 @@ class VhsGlRenderer(
             exp(-sinceBurstMs / 210f)
         } else 0f
 
-        if (nowMs - lastOsdUpdateMs >= 240L) {
+        val fmt = curSettings.tapeFormat
+        val showZoomNow = nowMs < zoomBarUntilMs
+        if (nowMs - lastOsdUpdateMs >= (if (showZoomNow) 80L else 240L)) {
             lastOsdUpdateMs = nowMs
             val blink = ((nowMs / 500L) % 2L) == 0L
             val activeHint = if (nowMs < osdHintUntilMs) osdHintText else null
@@ -324,6 +345,7 @@ class VhsGlRenderer(
                 isRecording = isRecording,
                 elapsedMs = recordingElapsedMs,
                 tapeSpeed = speed,
+                tapeFormat = fmt,
                 tvStandard = std,
                 batteryPercent = batteryPercent,
                 showStatusMode = curSettings.showStatusMode,
@@ -334,6 +356,10 @@ class VhsGlRenderer(
                 yearOverride = curSettings.yearOverride,
                 blinkPhase = blink,
                 trackingOffset = curSettings.tracking,
+                showZoomBar = showZoomNow,
+                zoomRatio = zoomRatio,
+                minZoom = zoomMin,
+                maxZoom = zoomMax,
                 osdModeHint = activeHint
             )
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, osdTexId)
@@ -371,7 +397,7 @@ class VhsGlRenderer(
         val prevIndex = 1 - currIndex
         GLES30.glBindVertexArray(quadVao)
 
-        // -------- PASS 1: 1980s CCD/lens capture + 4:3 crop + bloom + vertical smear --------
+        // -------- PASS 1: 1980s/90s CCD/lens capture scaled by TapeFormat --------
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboIds[currIndex])
         GLES30.glViewport(0, 0, fboW, fboH)
         GLES30.glUseProgram(progPass1)
@@ -383,6 +409,9 @@ class VhsGlRenderer(
         GLES30.glUniform2f(GLES30.glGetUniformLocation(progPass1, "uTexelSize"), 1f / fboW, 1f / fboH)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass1, "uMirrorX"), if (isFrontCamera) 1f else 0f)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass1, "uUvRotRad"), rotRad)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass1, "uBlackLift"), fmt.blackLift)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass1, "uBloomStrength"), fmt.bloomStrength)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass1, "uSmearStrength"), fmt.smearStrength)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
         // -------- PASS 2: True Interlace weave + OSD burn-in --------
@@ -402,12 +431,13 @@ class VhsGlRenderer(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass2, "uScanlines"), std.scanlines.toFloat())
         val anyOsd = curSettings.showOsd ||
             curSettings.showDate ||
+            showZoomNow ||
             nowMs < osdHintUntilMs ||
             kotlin.math.abs(curSettings.tracking) > 0.04f
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass2, "uOsdEnabled"), if (anyOsd) 1f else 0f)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
-        // -------- PASS 3: Reference-tuned YIQ VHS composite --------
+        // -------- PASS 3: Reference-tuned YIQ VHS/VHS-C/S-VHS/80S composite --------
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboIds[3])
         GLES30.glViewport(0, 0, fboW, fboH)
         GLES30.glUseProgram(progPass3)
@@ -416,17 +446,17 @@ class VhsGlRenderer(
         GLES30.glUniform1i(GLES30.glGetUniformLocation(progPass3, "uSignalTex"), 0)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(progPass3, "uResolution"), fboW.toFloat(), fboH.toFloat())
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uTime"), timeSec)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uLumaBlurPx"), speed.lumaBlurPx)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uVerticalSoftness"), speed.verticalSoftness)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaBlurPx"), speed.chromaBlurPx)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaShiftPx"), speed.chromaShiftPx)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uRinging"), speed.ringingAmount)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uLumaNoise"), speed.lumaNoise)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaNoise"), speed.chromaNoise)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uLineJitterPx"), speed.lineJitterPx)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uHeadSwitchLines"), speed.headSwitchLines)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uDropoutRate"), speed.dropoutRate)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uSaturation"), speed.saturation)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uLumaBlurPx"), speed.lumaBlurPx * fmt.lumaBlurMul)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uVerticalSoftness"), (speed.verticalSoftness * fmt.verticalSoftMul).coerceIn(0f, 0.75f))
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaBlurPx"), speed.chromaBlurPx * fmt.chromaBlurMul)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaShiftPx"), speed.chromaShiftPx * fmt.chromaShiftMul)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uRinging"), speed.ringingAmount * fmt.ringingMul)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uLumaNoise"), speed.lumaNoise * fmt.lumaNoiseMul)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaNoise"), speed.chromaNoise * fmt.chromaNoiseMul)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uLineJitterPx"), speed.lineJitterPx * fmt.jitterMul)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uHeadSwitchLines"), speed.headSwitchLines * fmt.headSwitchMul)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uDropoutRate"), speed.dropoutRate * fmt.dropoutMul)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uSaturation"), speed.saturation * fmt.saturationMul)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uTracking"), curSettings.tracking)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uGlitchBurst"), glitchBurst)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uSubcarrierFreq"), std.subcarrierFreq)

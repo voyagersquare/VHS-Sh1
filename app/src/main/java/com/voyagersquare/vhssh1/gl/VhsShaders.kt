@@ -39,6 +39,9 @@ uniform vec2 uCropScale;
 uniform vec2 uTexelSize;
 uniform float uMirrorX;
 uniform float uUvRotRad;
+uniform float uBlackLift;
+uniform float uBloomStrength;
+uniform float uSmearStrength;
 
 vec2 toCameraUv(vec2 uv) {
     vec2 p = uv;
@@ -87,9 +90,9 @@ void main() {
         float w = 1.0 - abs(float(i)) / 7.5;
         smearColor += sc * excess * w;
     }
-    col += smearColor * 0.075;
+    col += smearColor * uSmearStrength;
 
-    // Generous creamy optical bloom/halation around bright sunny highlights (refs 440, 443, 448, 453)
+    // Generous creamy optical bloom/halation around bright sunny highlights
     vec3 b1 = (
         texture(uCameraTex, toCameraUv(uv + vec2( 2.8,  0.0) * uTexelSize)).rgb +
         texture(uCameraTex, toCameraUv(uv + vec2(-2.8,  0.0) * uTexelSize)).rgb +
@@ -103,14 +106,12 @@ void main() {
         texture(uCameraTex, toCameraUv(uv + vec2(-6.0, -4.0) * uTexelSize)).rgb
     ) * 0.25;
     vec3 bloom = max(b1 - vec3(0.70), vec3(0.0)) * 0.65 + max(b2 - vec3(0.76), vec3(0.0)) * 0.45;
-    // Slight warm cream tint matching measured highlight RGB [0.964, 0.939, 0.915]
-    col += bloom * vec3(1.10, 0.98, 0.88) * 0.48;
+    col += bloom * vec3(1.10, 0.98, 0.88) * uBloomStrength;
 
-    // 1980s CCD limited dynamic range (~6-7 stops):
-    // slightly punchier mid-highlights that clip naturally toward pure 1.000,
-    // combined with milky neutral-cool lifted blacks (measured p1 ≈ 0.074).
+    // 1980s/90s CCD limited dynamic range scaled by selected TapeFormat
     col = clamp((col - 0.5) * 1.18 + 0.52, 0.0, 1.0);
-    col = mix(vec3(0.068, 0.066, 0.070), vec3(1.0, 0.988, 0.972), pow(col, vec3(0.94)));
+    vec3 blackCol = vec3(uBlackLift, uBlackLift * 0.97, uBlackLift * 1.03);
+    col = mix(blackCol, vec3(1.0, 0.988, 0.972), pow(col, vec3(0.94)));
 
     // Very subtle optical corner falloff (vintage zoom lens)
     float vig = 1.0 - smoothstep(0.32, 0.92, r2 * 1.38);

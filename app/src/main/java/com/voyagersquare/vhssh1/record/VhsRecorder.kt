@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class VhsRecorder(
     private val context: Context,
     private val settingsProvider: () -> VhsSettings,
+    private val isZoomMotorActiveProvider: () -> Boolean = { false },
     private val onSaved: (String) -> Unit,
     private val onError: (String) -> Unit
 ) {
@@ -239,7 +240,14 @@ class VhsRecorder(
                 val read = rec.read(pcmChunk, 0, pcmChunk.size)
                 if (read > 0) {
                     val cur = settingsProvider()
-                    dsp.processInPlace(pcmChunk, read, cur.tapeSpeed, cur.tracking)
+                    dsp.processInPlace(
+                        samples = pcmChunk,
+                        count = read,
+                        speed = cur.tapeSpeed,
+                        tracking = cur.tracking,
+                        format = cur.tapeFormat,
+                        zoomMotorActive = cur.zoomMotorSoundEnabled && isZoomMotorActiveProvider()
+                    )
                     // Convert processed Short PCM -> Little Endian ByteArray
                     for (i in 0 until read) {
                         val s = pcmChunk[i].toInt()

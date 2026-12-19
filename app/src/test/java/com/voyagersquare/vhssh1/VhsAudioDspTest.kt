@@ -74,4 +74,28 @@ class VhsAudioDspTest {
         assertFalse(clean.showOsd)
         assertFalse(clean.showDate)
     }
+
+    @Test
+    fun formatProfilesAndZoomMotorProduceBoundedAudio() {
+        val dsp = VhsAudioDsp(48_000)
+        assertEquals(TapeFormat.VHS, VhsSettings().tapeFormat)
+        assertTrue(TapeFormat.S_VHS.lumaBlurMul < TapeFormat.VHS.lumaBlurMul)
+        assertTrue(TapeFormat.VHS_C.jitterMul > TapeFormat.VHS.jitterMul)
+        assertTrue(TapeFormat.CAM_80S.blackLift > TapeFormat.VHS.blackLift)
+
+        for (fmt in TapeFormat.entries) {
+            val buf = ShortArray(2048) { 0 }
+            dsp.processInPlace(
+                samples = buf,
+                count = buf.size,
+                speed = TapeSpeed.SP,
+                tracking = 0f,
+                format = fmt,
+                zoomMotorActive = true
+            )
+            val maxSample = buf.maxOf { abs(it.toInt()) }
+            assertTrue("Expected subtle zoom motor servo hum for $fmt", maxSample > 50)
+            assertTrue("Expected bounded servo output for $fmt", maxSample <= 32767)
+        }
+    }
 }

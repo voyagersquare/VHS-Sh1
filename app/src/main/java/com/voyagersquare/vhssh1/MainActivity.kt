@@ -10,6 +10,7 @@ import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
@@ -28,6 +29,10 @@ import com.voyagersquare.vhssh1.record.VhsRecorder
 import com.voyagersquare.vhssh1.ui.CamcorderScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -43,6 +48,65 @@ class MainActivity : ComponentActivity() {
     private var cameraSurfaceTexture: SurfaceTexture? = null
     private var recordingStartWallMs: Long = 0L
     private var toastClearRunnable: Runnable? = null
+
+    // Smooth logarithmic motorized servo zoom state
+    private val isZoomMotorActive = AtomicBoolean(false)
+    private var zoomMotorDirection: Int = 0 // -1 Wide, 0 idle, +1 Tele
+    private var zoomGlideTarget: Float? = null
+    private var lastZoomTickMs: Long = 0L
+    private var currentZoomRatio: Float = 1.0f
+
+    private val zoomTicker = object : Runnable {
+        override fun run() {
+            val state = uiState.value
+            val minZ = state.minZoomRatio.coerceAtLeast(0.5f)
+            val maxZ = state.maxZoomRatio.coerceAtLeast(minZ + 0.1f).coerceAtMost(10.0f)
+            val nowMs = SystemClock.elapsedRealtime()
+            val dtSec = ((nowMs - lastZoomTickMs).coerceIn(1L, 60L)) * 0.001f
+            lastZoomTickMs = nowMs
+
+            var nextZoom = currentZoomRatio
+            var keepRunning = false
+
+            val dir = zoomMotorDirection
+            val target = zoomGlideTarget
+            if (dir != 0) {
+                // Constant optical speed in log space (~0.75 octaves/sec feels authentic camcorder servo)
+                nextZoom = (currentZoomRatio * exp(dir * ZOOM_SERVO_LOG_SPEED * dtSec)).coerceIn(minZ, maxZ)
+                keepRunning = (dir > 0 && nextZoom < maxZ - 0.005f) || (dir < 0 && nextZoom > minZ + 0.005f)
+            } else if (target != null) {
+                val clampedTarget = target.coerceIn(minZ, maxZ)
+                val curLn = ln(currentZoomRatio.coerceAtLeast(minZ).toDouble())
+                val tgtLn = ln(clampedTarget.toDouble())
+                val delta = tgtLn - curLn
+                val maxStep = ZOOM_GLIDE_LOG_SPEED * dtSec
+                if (abs(delta) <= maxStep) {
+                    nextZoom = clampedTarget
+                    zoomGlideTarget = null
+                    keepRunning = false
+                } else {
+                    val step = if (delta > 0) maxStep else -maxStep
+                    nextZoom = exp(curLn + step).toFloat().coerceIn(minZ, maxZ)
+                    keepRunning = true
+                }
+            }
+
+            if (abs(nextZoom - currentZoomRatio) > 0.001f) {
+                currentZoomRatio = nextZoom
+                cameraController.setZoomRatio(nextZoom)
+                glRenderer.updateZoomIndicator(nextZoom, minZ, maxZ)
+                uiState.update { it.copy(currentZoomRatio = nextZoom, isZooming = keepRunning) }
+            }
+
+            if (keepRunning) {
+                isZoomMotorActive.set(true)
+                mainHandler.postDelayed(this, 16L)
+            } else {
+                isZoomMotorActive.set(false)
+                uiState.update { it.copy(isZooming = false) }
+            }
+        }
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
@@ -99,6 +163,7 @@ class MainActivity : ComponentActivity() {
         recorder = VhsRecorder(
             context = applicationContext,
             settingsProvider = { uiState.value.settings },
+            isZoomMotorActiveProvider = { isZoomMotorActive.get() },
             onSaved = { fileName ->
                 mainHandler.post {
                     showStatus("Spremljeno: $fileName", isError = false)
@@ -135,11 +200,15 @@ class MainActivity : ComponentActivity() {
                     frameSize = info.selectedSize
                 )
                 mainHandler.post {
+                    val cappedMax = info.maxZoomRatio.coerceAtMost(10.0f)
+                    val clampedCurrent = currentZoomRatio.coerceIn(info.minZoomRatio, cappedMax)
+                    currentZoomRatio = if (info.isFrontCamera) 1.0f else clampedCurrent
                     uiState.update {
                         it.copy(
                             availableLenses = info.availableLenses,
                             minZoomRatio = info.minZoomRatio,
-                            maxZoomRatio = info.maxZoomRatio,
+                            maxZoomRatio = cappedMax,
+                            currentZoomRatio = currentZoomRatio,
                             minExposureIndex = info.minExposureIndex,
                             maxExposureIndex = info.maxExposureIndex,
                             exposureStepEv = info.exposureStepEv
@@ -189,12 +258,39 @@ class MainActivity : ComponentActivity() {
                     uiState.update { it.copy(settings = updated) }
                     glRenderer.updateSettings(updated)
                 },
+                onSelectFormat = { format ->
+                    val updated = uiState.value.settings.copy(tapeFormat = format)
+                    uiState.update { it.copy(settings = updated) }
+                    glRenderer.updateSettings(updated)
+                },
                 onSelectLens = { lens ->
+                    val prevFront = uiState.value.settings.lens.isFront
                     val updated = uiState.value.settings.copy(lens = lens)
                     uiState.update { it.copy(settings = updated) }
-                    cameraSurfaceTexture?.let { st ->
-                        cameraController.openCamera(st, lens, updated.tvStandard, updated.exposureIndex)
+                    if (prevFront == lens.isFront && !lens.isFront) {
+                        // Smooth motorized glide between 0.6× / 1× / 5× on Xiaomi 17T Pro!
+                        glideToZoomRatio(lens.targetZoomRatio)
+                    } else {
+                        stopZoomMotor()
+                        currentZoomRatio = lens.targetZoomRatio
+                        uiState.update { it.copy(currentZoomRatio = currentZoomRatio) }
+                        cameraSurfaceTexture?.let { st ->
+                            cameraController.openCamera(st, lens, updated.tvStandard, updated.exposureIndex)
+                        }
                     }
+                },
+                onZoomMotorStart = { direction ->
+                    startZoomMotor(direction)
+                },
+                onZoomMotorStop = {
+                    stopZoomMotor()
+                },
+                onToggleZoomMotorSound = {
+                    val updated = uiState.value.settings.copy(
+                        zoomMotorSoundEnabled = !uiState.value.settings.zoomMotorSoundEnabled
+                    )
+                    uiState.update { it.copy(settings = updated) }
+                    glRenderer.updateSettings(updated)
                 },
                 onExposureDelta = { evSteps ->
                     stepExposure(evSteps)
@@ -204,7 +300,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onTrackingChange = { value ->
                     val clamped = value.coerceIn(-1f, 1f)
-                    val snapped = if (kotlin.math.abs(clamped) < 0.04f) 0f else clamped
+                    val snapped = if (abs(clamped) < 0.04f) 0f else clamped
                     val updated = uiState.value.settings.copy(tracking = snapped)
                     uiState.update { it.copy(settings = updated) }
                     glRenderer.updateSettings(updated)
@@ -286,6 +382,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        stopZoomMotor()
         if (uiState.value.isRecording) {
             stopRecordingInternal()
         }
@@ -294,6 +391,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        stopZoomMotor()
         mainHandler.removeCallbacksAndMessages(null)
         try {
             displayManager.unregisterDisplayListener(displayListener)
@@ -318,6 +416,35 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         glRenderer.updateDisplayRotation(currentDisplayRotationDegrees())
+    }
+
+    private fun startZoomMotor(direction: Int) {
+        if (direction == 0) return
+        zoomGlideTarget = null
+        zoomMotorDirection = if (direction > 0) 1 else -1
+        lastZoomTickMs = SystemClock.elapsedRealtime()
+        isZoomMotorActive.set(true)
+        uiState.update { it.copy(isZooming = true) }
+        mainHandler.removeCallbacks(zoomTicker)
+        mainHandler.post(zoomTicker)
+    }
+
+    private fun stopZoomMotor() {
+        zoomMotorDirection = 0
+        zoomGlideTarget = null
+        isZoomMotorActive.set(false)
+        mainHandler.removeCallbacks(zoomTicker)
+        uiState.update { it.copy(isZooming = false) }
+    }
+
+    private fun glideToZoomRatio(targetRatio: Float) {
+        zoomMotorDirection = 0
+        zoomGlideTarget = targetRatio
+        lastZoomTickMs = SystemClock.elapsedRealtime()
+        isZoomMotorActive.set(true)
+        uiState.update { it.copy(isZooming = true) }
+        mainHandler.removeCallbacks(zoomTicker)
+        mainHandler.post(zoomTicker)
     }
 
     private fun stepExposure(deltaThirds: Int) {
@@ -432,5 +559,11 @@ class MainActivity : ComponentActivity() {
             uiState.update { it.copy(statusMessage = null, errorMessage = null) }
         }
         mainHandler.postDelayed(toastClearRunnable!!, 3200L)
+    }
+
+    companion object {
+        // Logarithmic zoom speeds (natural log units per second)
+        private const val ZOOM_SERVO_LOG_SPEED = 0.72f
+        private const val ZOOM_GLIDE_LOG_SPEED = 1.65f
     }
 }
