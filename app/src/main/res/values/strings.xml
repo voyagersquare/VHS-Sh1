@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">VHS-Sh1</string>
+    <string name="perm_title">Dozvole kamere i mikrofona</string>
+    <string name="perm_body">Za snimanje autentičnog VHS videa sa zvukom aplikaciji treba pristup kameri i mikrofonu.</string>
+    <string name="perm_grant">DOZVOLI</string>
+    <string name="saved_toast">Snimljeno u Movies/VHS</string>
+    <string name="record_error">Greška kod snimanja videa</string>
+    <string name="camera_error">Nije moguće otvoriti kameru</string>
+</resources>

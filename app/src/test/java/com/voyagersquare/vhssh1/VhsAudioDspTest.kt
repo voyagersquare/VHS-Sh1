@@ -1,0 +1,55 @@
+package com.voyagersquare.vhssh1
+
+import com.voyagersquare.vhssh1.audio.VhsAudioDsp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+
+class VhsAudioDspTest {
+
+    @Test
+    fun dspProducesFiniteBoundedAudioAcrossTapeSpeeds() {
+        val sampleRate = 48_000
+        val dsp = VhsAudioDsp(sampleRate)
+        dsp.triggerRecClick()
+
+        for (speed in TapeSpeed.entries) {
+            val buf = ShortArray(2048) { i ->
+                (sin(2.0 * PI * 440.0 * i / sampleRate) * 18_000).toInt().toShort()
+            }
+            dsp.processInPlace(buf, buf.size, speed, tracking = 0.25f)
+            val maxSample = buf.maxOf { abs(it.toInt()) }
+            assertTrue("Expected non-silent output for $speed", maxSample > 500)
+            assertTrue("Expected bounded output for $speed", maxSample <= 32767)
+        }
+    }
+
+    @Test
+    fun hissFloorIsNonZeroInSilence() {
+        val dsp = VhsAudioDsp(48_000)
+        val silence = ShortArray(4096) { 0 }
+        dsp.processInPlace(silence, silence.size, TapeSpeed.EP, tracking = 0.0f)
+        val nonZero = silence.count { it.toInt() != 0 }
+        assertTrue("EP tape hiss should be audible even in silence", nonZero > 1000)
+    }
+
+    @Test
+    fun defaultSettingsMatchUserSpec() {
+        val s = VhsSettings()
+        assertEquals(TvStandard.PAL_50I, s.tvStandard)
+        assertEquals(TapeSpeed.SP, s.tapeSpeed)
+        assertTrue(s.showOsd)
+        assertTrue(s.showDate)
+        assertEquals(1996, s.yearOverride)
+
+        val noDate = s.copy(showDate = false)
+        assertTrue(noDate.showOsd)
+        assertFalse(noDate.showDate)
+        assertNotEquals(s.showDate, noDate.showDate)
+    }
+}

@@ -1,0 +1,984 @@
+package com.voyagersquare.vhssh1.ui
+
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.voyagersquare.vhssh1.LensOption
+import com.voyagersquare.vhssh1.R
+import com.voyagersquare.vhssh1.TapeSpeed
+import com.voyagersquare.vhssh1.TvStandard
+import com.voyagersquare.vhssh1.VhsUiState
+import java.time.LocalDate
+import java.util.Locale
+
+private val ChassisBg = Color(0xFF0B0B0D)
+private val PanelBg = Color(0xFF151519)
+private val ButtonIdleBg = Color(0xFF202026)
+private val ButtonActiveBg = Color(0xFF33302A)
+private val BorderSubtle = Color(0xFF2D2D35)
+private val BorderActive = Color(0xFFE5B552)
+private val TextMain = Color(0xFFECE7DA)
+private val TextMuted = Color(0xFF8C887E)
+private val LedRed = Color(0xFFE53128)
+private val LedAmber = Color(0xFFE5B552)
+private val LedGreen = Color(0xFF66E26A)
+
+@Composable
+fun CamcorderScreen(
+    uiState: VhsUiState,
+    onRequestPermissions: () -> Unit,
+    onSurfaceReady: (SurfaceHolder, Int, Int) -> Unit,
+    onSurfaceDestroyed: () -> Unit,
+    onTapFocus: (Float, Float) -> Unit,
+    onToggleRecord: () -> Unit,
+    onSelectStandard: (TvStandard) -> Unit,
+    onSelectSpeed: (TapeSpeed) -> Unit,
+    onSelectLens: (LensOption) -> Unit,
+    onTrackingChange: (Float) -> Unit,
+    onToggleOsd: () -> Unit,
+    onToggleDate: () -> Unit,
+    onSelectYear: (Int?) -> Unit,
+    onToggleSettings: () -> Unit,
+    onDismissMessage: () -> Unit
+) {
+    if (!uiState.hasCameraPermission) {
+        PermissionScreen(onRequestPermissions = onRequestPermissions)
+        return
+    }
+
+    var showTrackingDrawer by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ChassisBg)
+    ) {
+        val isLandscape = maxWidth >= maxHeight
+
+        if (isLandscape) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                LeftDeck(
+                    uiState = uiState,
+                    onSelectStandard = onSelectStandard,
+                    onSelectSpeed = onSelectSpeed,
+                    onSelectLens = onSelectLens,
+                    modifier = Modifier
+                        .width(116.dp)
+                        .fillMaxHeight()
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ViewfinderSurface(
+                        onSurfaceReady = onSurfaceReady,
+                        onSurfaceDestroyed = onSurfaceDestroyed,
+                        onTapFocus = onTapFocus,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(4f / 3f, matchHeightConstraintsFirst = true)
+                    )
+
+                    StatusToastOverlay(
+                        message = uiState.errorMessage ?: uiState.statusMessage,
+                        isError = uiState.errorMessage != null,
+                        onDismiss = onDismissMessage,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp)
+                    )
+                }
+
+                RightDeck(
+                    uiState = uiState,
+                    trackingOpen = showTrackingDrawer,
+                    onToggleRecord = onToggleRecord,
+                    onToggleOsd = onToggleOsd,
+                    onToggleDate = onToggleDate,
+                    onToggleTracking = { showTrackingDrawer = !showTrackingDrawer },
+                    onToggleSettings = onToggleSettings,
+                    modifier = Modifier
+                        .width(126.dp)
+                        .fillMaxHeight()
+                )
+            }
+        } else {
+            // Adaptive portrait 4:3 layout for Android 17 resizeable / handheld portrait use
+            Column(modifier = Modifier.fillMaxSize()) {
+                PortraitTopBar(
+                    uiState = uiState,
+                    onSelectStandard = onSelectStandard,
+                    onSelectSpeed = onSelectSpeed,
+                    onSelectLens = onSelectLens
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ViewfinderSurface(
+                        onSurfaceReady = onSurfaceReady,
+                        onSurfaceDestroyed = onSurfaceDestroyed,
+                        onTapFocus = onTapFocus,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(4f / 3f)
+                    )
+
+                    StatusToastOverlay(
+                        message = uiState.errorMessage ?: uiState.statusMessage,
+                        isError = uiState.errorMessage != null,
+                        onDismiss = onDismissMessage,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp)
+                    )
+                }
+
+                PortraitBottomDeck(
+                    uiState = uiState,
+                    trackingOpen = showTrackingDrawer,
+                    onToggleRecord = onToggleRecord,
+                    onToggleOsd = onToggleOsd,
+                    onToggleDate = onToggleDate,
+                    onToggleTracking = { showTrackingDrawer = !showTrackingDrawer },
+                    onToggleSettings = onToggleSettings
+                )
+            }
+        }
+
+        // Slide-over retro Tracking bar
+        AnimatedVisibility(
+            visible = showTrackingDrawer && !uiState.isSettingsOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (isLandscape) 16.dp else 132.dp)
+        ) {
+            TrackingBar(
+                tracking = uiState.settings.tracking,
+                onTrackingChange = onTrackingChange,
+                onClose = { showTrackingDrawer = false }
+            )
+        }
+
+        // Settings overlay (date year override, date toggle, OSD toggle, PAL/NTSC)
+        AnimatedVisibility(
+            visible = uiState.isSettingsOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            SettingsOverlay(
+                uiState = uiState,
+                onToggleOsd = onToggleOsd,
+                onToggleDate = onToggleDate,
+                onSelectYear = onSelectYear,
+                onTrackingChange = onTrackingChange,
+                onClose = onToggleSettings
+            )
+        }
+    }
+}
+
+@Composable
+private fun ViewfinderSurface(
+    onSurfaceReady: (SurfaceHolder, Int, Int) -> Unit,
+    onSurfaceDestroyed: () -> Unit,
+    onTapFocus: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AndroidView(
+        modifier = modifier
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val nx = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val ny = (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onTapFocus(nx, ny)
+                }
+            },
+        factory = { ctx ->
+            SurfaceView(ctx).apply {
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) {
+                        val f = holder.surfaceFrame
+                        onSurfaceReady(holder, f.width(), f.height())
+                    }
+
+                    override fun surfaceChanged(
+                        holder: SurfaceHolder,
+                        format: Int,
+                        width: Int,
+                        height: Int
+                    ) {
+                        onSurfaceReady(holder, width, height)
+                    }
+
+                    override fun surfaceDestroyed(holder: SurfaceHolder) {
+                        onSurfaceDestroyed()
+                    }
+                })
+            }
+        }
+    )
+}
+
+@Composable
+private fun LeftDeck(
+    uiState: VhsUiState,
+    onSelectStandard: (TvStandard) -> Unit,
+    onSelectSpeed: (TapeSpeed) -> Unit,
+    onSelectLens: (LensOption) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = modifier
+            .background(PanelBg)
+            .border(width = 1.dp, color = BorderSubtle)
+            .padding(horizontal = 10.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Brand / Model badge
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "VHS-SH1",
+                color = LedAmber,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            // TV Standard Switcher (PAL / NTSC)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TvStandard.entries.forEach { std ->
+                    val selected = uiState.settings.tvStandard == std
+                    CamKey(
+                        label = std.label,
+                        selected = selected,
+                        enabled = !uiState.isRecording,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectStandard(std)
+                        }
+                    )
+                }
+            }
+        }
+
+        // Tape Speed Selector (SP / LP / EP)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            SectionLabel("VKP / MOD")
+            TapeSpeed.entries.forEach { speed ->
+                val selected = uiState.settings.tapeSpeed == speed
+                CamKey(
+                    label = speed.label,
+                    subLabel = speed.subLabel,
+                    selected = selected,
+                    accent = if (speed == TapeSpeed.EP) LedAmber else LedGreen,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectSpeed(speed)
+                    }
+                )
+            }
+        }
+
+        // Lens Selector (0.6x / 1x / 5x / SELFI)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            SectionLabel("OBJEKTIV")
+            val lenses = uiState.availableLenses
+            lenses.chunked(2).forEach { pair ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    pair.forEach { lens ->
+                        CamKey(
+                            label = lens.label,
+                            selected = uiState.settings.lens == lens,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectLens(lens)
+                            }
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RightDeck(
+    uiState: VhsUiState,
+    trackingOpen: Boolean,
+    onToggleRecord: () -> Unit,
+    onToggleOsd: () -> Unit,
+    onToggleDate: () -> Unit,
+    onToggleTracking: () -> Unit,
+    onToggleSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = modifier
+            .background(PanelBg)
+            .border(width = 1.dp, color = BorderSubtle)
+            .padding(horizontal = 10.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Top toggles: OSD & DATUM (independent!)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            CamKey(
+                label = "OSD",
+                subLabel = if (uiState.settings.showOsd) "UKLJ" else "ISKLJ",
+                selected = uiState.settings.showOsd,
+                accent = LedGreen,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleOsd()
+                }
+            )
+            CamKey(
+                label = "DATUM",
+                subLabel = if (uiState.settings.showDate) {
+                    "${uiState.settings.effectiveYear()}"
+                } else {
+                    "ISKLJ"
+                },
+                selected = uiState.settings.showDate,
+                accent = LedAmber,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleDate()
+                }
+            )
+        }
+
+        // Giant Physical REC / STOP Button + timer
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            RecButton(
+                isRecording = uiState.isRecording,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onToggleRecord()
+                }
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (uiState.isRecording) formatElapsed(uiState.recordingElapsedMs) else "STBY",
+                color = if (uiState.isRecording) LedRed else TextMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        // Bottom controls: Tracking & Date/Settings
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            CamKey(
+                label = "TRK",
+                subLabel = String.format(Locale.US, "%+.1f", uiState.settings.tracking),
+                selected = trackingOpen || kotlin.math.abs(uiState.settings.tracking) > 0.05f,
+                accent = LedGreen,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleTracking()
+                }
+            )
+            CamKey(
+                label = "GODINA",
+                subLabel = uiState.settings.yearOverride?.toString() ?: "SADA",
+                selected = uiState.isSettingsOpen,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleSettings()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PortraitTopBar(
+    uiState: VhsUiState,
+    onSelectStandard: (TvStandard) -> Unit,
+    onSelectSpeed: (TapeSpeed) -> Unit,
+    onSelectLens: (LensOption) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PanelBg)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "VHS-SH1",
+                color = LedAmber,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TvStandard.entries.forEach { std ->
+                    CamKey(
+                        label = std.label,
+                        selected = uiState.settings.tvStandard == std,
+                        enabled = !uiState.isRecording,
+                        modifier = Modifier.width(56.dp),
+                        onClick = { onSelectStandard(std) }
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TapeSpeed.entries.forEach { speed ->
+                    CamKey(
+                        label = speed.label,
+                        selected = uiState.settings.tapeSpeed == speed,
+                        modifier = Modifier.width(46.dp),
+                        onClick = { onSelectSpeed(speed) }
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+        ) {
+            uiState.availableLenses.forEach { lens ->
+                CamKey(
+                    label = lens.label,
+                    selected = uiState.settings.lens == lens,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectLens(lens) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PortraitBottomDeck(
+    uiState: VhsUiState,
+    trackingOpen: Boolean,
+    onToggleRecord: () -> Unit,
+    onToggleOsd: () -> Unit,
+    onToggleDate: () -> Unit,
+    onToggleTracking: () -> Unit,
+    onToggleSettings: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PanelBg)
+            .padding(horizontal = 12.dp, vertical = 18.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CamKey(
+            label = "OSD",
+            subLabel = if (uiState.settings.showOsd) "ON" else "OFF",
+            selected = uiState.settings.showOsd,
+            accent = LedGreen,
+            modifier = Modifier.width(58.dp),
+            onClick = onToggleOsd
+        )
+        CamKey(
+            label = "DATUM",
+            subLabel = if (uiState.settings.showDate) "${uiState.settings.effectiveYear()}" else "OFF",
+            selected = uiState.settings.showDate,
+            accent = LedAmber,
+            modifier = Modifier.width(62.dp),
+            onClick = onToggleDate
+        )
+        RecButton(
+            isRecording = uiState.isRecording,
+            onClick = onToggleRecord
+        )
+        CamKey(
+            label = "TRK",
+            selected = trackingOpen || kotlin.math.abs(uiState.settings.tracking) > 0.05f,
+            accent = LedGreen,
+            modifier = Modifier.width(56.dp),
+            onClick = onToggleTracking
+        )
+        CamKey(
+            label = "POST.",
+            selected = uiState.isSettingsOpen,
+            modifier = Modifier.width(58.dp),
+            onClick = onToggleSettings
+        )
+    }
+}
+
+@Composable
+private fun RecButton(
+    isRecording: Boolean,
+    onClick: () -> Unit
+) {
+    val pulse = rememberInfiniteTransition(label = "rec_pulse")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 600),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "rec_alpha"
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(72.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF23232A))
+            .border(
+                width = 3.dp,
+                color = if (isRecording) LedRed.copy(alpha = alpha) else Color(0xFF5A5A64),
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick)
+    ) {
+        if (isRecording) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(LedRed)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(LedRed)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CamKey(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subLabel: String? = null,
+    enabled: Boolean = true,
+    accent: Color = LedAmber
+) {
+    val bg = when {
+        !enabled -> Color(0xFF141418)
+        selected -> ButtonActiveBg
+        else -> ButtonIdleBg
+    }
+    val border = if (selected && enabled) accent else BorderSubtle
+    val textColor = when {
+        !enabled -> TextMuted.copy(alpha = 0.45f)
+        selected -> accent
+        else -> TextMain
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(4.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1
+        )
+        if (subLabel != null) {
+            Text(
+                text = subLabel,
+                color = if (selected && enabled) accent.copy(alpha = 0.85f) else TextMuted,
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackingBar(
+    tracking: Float,
+    onTrackingChange: (Float) -> Unit,
+    onClose: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(340.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xE816161B))
+            .border(1.dp, LedGreen.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "TRACKING ${String.format(Locale.US, "%+.2f", tracking)}",
+                color = LedGreen,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "CENTAR",
+                    color = LedAmber,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clickable { onTrackingChange(0f) }
+                )
+                Text(
+                    text = "ZATVORI",
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clickable(onClick = onClose)
+                )
+            }
+        }
+        Slider(
+            value = tracking,
+            onValueChange = onTrackingChange,
+            valueRange = -1f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = LedGreen,
+                activeTrackColor = LedGreen,
+                inactiveTrackColor = BorderSubtle
+            )
+        )
+    }
+}
+
+@Composable
+private fun SettingsOverlay(
+    uiState: VhsUiState,
+    onToggleOsd: () -> Unit,
+    onToggleDate: () -> Unit,
+    onSelectYear: (Int?) -> Unit,
+    onTrackingChange: (Float) -> Unit,
+    onClose: () -> Unit
+) {
+    val years = remember { listOf<Int?>(null) + (1988..2006).toList() }
+    val currentSystemYear = remember { LocalDate.now().year }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xB8000000))
+            .clickable(onClick = onClose),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(420.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(PanelBg)
+                .border(1.5.dp, LedAmber, RoundedCornerShape(8.dp))
+                .clickable(enabled = false) {}
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "POSTAVKE KAMERE",
+                    color = LedAmber,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                CamKey(label = "OK", selected = true, onClick = onClose, modifier = Modifier.width(48.dp))
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Prikaz OSD-a na snimci", color = TextMain, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                    Text("REC / STBY, SP/LP/EP, brojač, baterija", color = TextMuted, fontSize = 10.sp)
+                }
+                Switch(
+                    checked = uiState.settings.showOsd,
+                    onCheckedChange = { onToggleOsd() },
+                    colors = SwitchDefaults.colors(checkedThumbColor = LedGreen, checkedTrackColor = Color(0xFF204822))
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Datum i sat na snimci", color = TextMain, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                    Text("Nezavisno od OSD-a (uključeno / isključeno)", color = TextMuted, fontSize = 10.sp)
+                }
+                Switch(
+                    checked = uiState.settings.showDate,
+                    onCheckedChange = { onToggleDate() },
+                    colors = SwitchDefaults.colors(checkedThumbColor = LedAmber, checkedTrackColor = Color(0xFF4F3E1E))
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "GODINA DATUMA (${uiState.settings.effectiveYear()}.)",
+                    color = TextMain,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(years) { year ->
+                        val label = year?.toString() ?: "SADA ($currentSystemYear)"
+                        val selected = uiState.settings.yearOverride == year
+                        CamKey(
+                            label = label,
+                            selected = selected,
+                            onClick = { onSelectYear(year) },
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "TRACKING: ${String.format(Locale.US, "%+.2f", uiState.settings.tracking)}",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                CamKey(
+                    label = "RESET TRK",
+                    selected = false,
+                    onClick = { onTrackingChange(0f) },
+                    modifier = Modifier.width(96.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusToastOverlay(
+    message: String?,
+    isError: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = message != null,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        if (message != null) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (isError) Color(0xDC6B1510) else Color(0xDC162616))
+                    .border(1.dp, if (isError) LedRed else LedGreen, RoundedCornerShape(4.dp))
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = message,
+                    color = TextMain,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        color = TextMuted,
+        fontSize = 8.sp,
+        fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace,
+        letterSpacing = 0.8.sp
+    )
+}
+
+@Composable
+private fun PermissionScreen(onRequestPermissions: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ChassisBg)
+            .padding(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier
+                .width(360.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(PanelBg)
+                .border(1.dp, LedAmber, RoundedCornerShape(8.dp))
+                .padding(24.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.perm_title),
+                color = LedAmber,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = stringResource(R.string.perm_body),
+                color = TextMain,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+            Button(
+                onClick = onRequestPermissions,
+                colors = ButtonDefaults.buttonColors(containerColor = LedRed, contentColor = TextMain)
+            ) {
+                Text(
+                    text = stringResource(R.string.perm_grant),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+private fun formatElapsed(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format(Locale.US, "%02d:%02d", mins, secs)
+}
