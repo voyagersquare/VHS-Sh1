@@ -5,12 +5,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
+import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.Surface
-import android.view.SurfaceHolder
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,6 +28,7 @@ import com.voyagersquare.vhssh1.record.VhsRecorder
 import com.voyagersquare.vhssh1.ui.CamcorderScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
@@ -36,10 +38,21 @@ class MainActivity : ComponentActivity() {
     private lateinit var cameraController: VhsCameraController
     private lateinit var glRenderer: VhsGlRenderer
     private lateinit var recorder: VhsRecorder
+    private lateinit var displayManager: DisplayManager
 
     private var cameraSurfaceTexture: SurfaceTexture? = null
     private var recordingStartWallMs: Long = 0L
     private var toastClearRunnable: Runnable? = null
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                glRenderer.updateDisplayRotation(currentDisplayRotationDegrees())
+            }
+        }
+    }
 
     private val elapsedTicker = object : Runnable {
         override fun run() {
@@ -70,6 +83,9 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
 
+        displayManager = getSystemService(DISPLAY_SERVICE) as DisplayManager
+        displayManager.registerDisplayListener(displayListener, mainHandler)
+
         val hasCam = hasPermission(Manifest.permission.CAMERA)
         val hasMic = hasPermission(Manifest.permission.RECORD_AUDIO)
         uiState.update {
@@ -95,13 +111,19 @@ class MainActivity : ComponentActivity() {
         )
 
         glRenderer = VhsGlRenderer(
+            displayRotationProvider = { currentDisplayRotationDegrees() },
             onSurfaceTextureReady = { st ->
                 mainHandler.post {
                     cameraSurfaceTexture = st
                     tryOpenCamera()
                 }
             },
-            onRecordingFrameEncoded = { _ -> }
+            onRecordingFrameEncoded = { _ -> },
+            onRotationDebugUpdated = { dbg ->
+                mainHandler.post {
+                    uiState.update { it.copy(rotationDebugInfo = dbg) }
+                }
+            }
         )
 
         cameraController = VhsCameraController(
@@ -117,7 +139,10 @@ class MainActivity : ComponentActivity() {
                         it.copy(
                             availableLenses = info.availableLenses,
                             minZoomRatio = info.minZoomRatio,
-                            maxZoomRatio = info.maxZoomRatio
+                            maxZoomRatio = info.maxZoomRatio,
+                            minExposureIndex = info.minExposureIndex,
+                            maxExposureIndex = info.maxExposureIndex,
+                            exposureStepEv = info.exposureStepEv
                         )
                     }
                 }
@@ -168,8 +193,14 @@ class MainActivity : ComponentActivity() {
                     val updated = uiState.value.settings.copy(lens = lens)
                     uiState.update { it.copy(settings = updated) }
                     cameraSurfaceTexture?.let { st ->
-                        cameraController.openCamera(st, lens, updated.tvStandard)
+                        cameraController.openCamera(st, lens, updated.tvStandard, updated.exposureIndex)
                     }
+                },
+                onExposureDelta = { evSteps ->
+                    stepExposure(evSteps)
+                },
+                onExposureReset = {
+                    applyExposureIndex(0)
                 },
                 onTrackingChange = { value ->
                     val clamped = value.coerceIn(-1f, 1f)
@@ -190,6 +221,11 @@ class MainActivity : ComponentActivity() {
                 },
                 onSelectYear = { year ->
                     val updated = uiState.value.settings.copy(yearOverride = year)
+                    uiState.update { it.copy(settings = updated) }
+                    glRenderer.updateSettings(updated)
+                },
+                onSelectRotation = { rot ->
+                    val updated = uiState.value.settings.copy(rotationOverride = rot)
                     uiState.update { it.copy(settings = updated) }
                     glRenderer.updateSettings(updated)
                 },
@@ -225,6 +261,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        try {
+            displayManager.unregisterDisplayListener(displayListener)
+        } catch (_: Exception) {
+        }
         if (uiState.value.isRecording) {
             stopRecordingInternal()
         }
@@ -235,12 +275,31 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemBars()
+        if (hasFocus) {
+            hideSystemBars()
+            glRenderer.updateDisplayRotation(currentDisplayRotationDegrees())
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         glRenderer.updateDisplayRotation(currentDisplayRotationDegrees())
+    }
+
+    private fun stepExposure(deltaThirds: Int) {
+        val state = uiState.value
+        val stepSize = (1f / 3f / state.exposureStepEv.coerceAtLeast(0.05f)).roundToInt().coerceAtLeast(1)
+        applyExposureIndex(state.settings.exposureIndex + deltaThirds * stepSize)
+    }
+
+    private fun applyExposureIndex(index: Int) {
+        val state = uiState.value
+        val clamped = index.coerceIn(state.minExposureIndex, state.maxExposureIndex)
+        val updated = state.settings.copy(exposureIndex = clamped)
+        uiState.update { it.copy(settings = updated) }
+        cameraController.setExposureCompensation(clamped)
+        glRenderer.updateSettings(updated)
+        glRenderer.showExposureHint(clamped * state.exposureStepEv)
     }
 
     private fun toggleRecording() {
@@ -283,7 +342,7 @@ class MainActivity : ComponentActivity() {
         val st = cameraSurfaceTexture ?: return
         if (!uiState.value.hasCameraPermission) return
         val cur = uiState.value.settings
-        cameraController.openCamera(st, cur.lens, cur.tvStandard)
+        cameraController.openCamera(st, cur.lens, cur.tvStandard, cur.exposureIndex)
     }
 
     private fun requestCamPermissions() {

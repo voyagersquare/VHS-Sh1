@@ -16,8 +16,14 @@ import com.voyagersquare.vhssh1.VhsSettings
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.exp
+import kotlin.math.roundToInt
 
 /**
  * Dedicated GL thread managing the full multi-pass VHS pipeline:
@@ -25,12 +31,14 @@ import kotlin.math.exp
  * -> Pass 3 (YIQ Chroma bleed, jitter, dropouts, head switching)
  * -> Pass 4 (Blit to Preview EGLSurface + optional MediaCodec Encoder EGLSurface)
  *
- * Because both Preview and Encoder read the EXACT same Pass 3 FBO texture, the recorded MP4
- * is guaranteed 1:1 identical (WYSIWYG) to the live viewfinder.
+ * Includes live display rotation lookup + texMatrix axis-swap compensation + manual rotation
+ * override so Xiaomi 17T Pro / Android 17 orientation is always rock-solid.
  */
 class VhsGlRenderer(
+    private val displayRotationProvider: () -> Int,
     private val onSurfaceTextureReady: (SurfaceTexture) -> Unit,
-    private val onRecordingFrameEncoded: (Long) -> Unit
+    private val onRecordingFrameEncoded: (Long) -> Unit,
+    private val onRotationDebugUpdated: (String) -> Unit = {}
 ) {
     private var glThread: HandlerThread? = null
     private var glHandler: Handler? = null
@@ -53,22 +61,19 @@ class VhsGlRenderer(
     private var osdTexId = 0
     private val osdRenderer = OsdBitmapRenderer(384, 288)
 
-    // FBOs at internal SD VHS resolution (768x576 PAL or 640x480 NTSC)
     private var fboW = 768
     private var fboH = 576
-    private val fboIds = IntArray(4)      // 0: currCCD, 1: prevCCD, 2: interlace+OSD, 3: final VHS
+    private val fboIds = IntArray(4)
     private val fboTexIds = IntArray(4)
-    private var currIndex = 0             // ping-pong between 0 and 1 for prev field weave
+    private var currIndex = 0
     private var fieldParity = 0.0f
     private var frameCounter = 0L
 
-    // Shader programs
     private var progPass1 = 0
     private var progPass2 = 0
     private var progPass3 = 0
     private var progPass4 = 0
 
-    // State mirrored onto GL thread
     @Volatile
     private var settings: VhsSettings = VhsSettings()
     @Volatile
@@ -84,11 +89,11 @@ class VhsGlRenderer(
     @Volatile
     private var recordingElapsedMs: Long = 0L
 
-    // Glitch envelope triggered on REC/STOP button presses
     private var glitchBurstStartMs: Long = -10_000L
     private var osdHintText: String? = null
     private var osdHintUntilMs: Long = 0L
     private var lastOsdUpdateMs: Long = 0L
+    private var lastRotDebug: String = ""
     private var startTimeMs: Long = SystemClock.elapsedRealtime()
     private var lastEncodedFrameNs: Long = 0L
 
@@ -116,18 +121,27 @@ class VhsGlRenderer(
     fun updateSettings(newSettings: VhsSettings) {
         val oldStandard = settings.tvStandard
         val oldSpeed = settings.tapeSpeed
+        val oldRot = settings.rotationOverride
         settings = newSettings
         if (oldStandard != newSettings.tvStandard) {
             showOsdHint(newSettings.tvStandard.label, 900L)
         } else if (oldSpeed != newSettings.tapeSpeed) {
             showOsdHint("${newSettings.tapeSpeed.label} MODE", 900L)
+        } else if (oldRot != newSettings.rotationOverride) {
+            showOsdHint("ROT ${newSettings.rotationOverride.label}", 800L)
         }
         glHandler?.post {
             if (oldStandard != newSettings.tvStandard && eglCore != null) {
                 recreateFbos(newSettings.tvStandard.fboWidth, newSettings.tvStandard.fboHeight)
             }
-            lastOsdUpdateMs = 0L // Force immediate OSD refresh
+            lastOsdUpdateMs = 0L
         }
+    }
+
+    fun showExposureHint(ev: Float) {
+        val text = String.format(Locale.US, "EXP %+.1f", ev)
+        showOsdHint(text, 1000L)
+        glHandler?.post { lastOsdUpdateMs = 0L }
     }
 
     fun updateBattery(percent: Int) {
@@ -218,13 +232,13 @@ class VhsGlRenderer(
     fun release() {
         val handler = glHandler
         if (handler != null) {
-            val done = java.util.concurrent.CountDownLatch(1)
+            val done = CountDownLatch(1)
             handler.post {
                 releaseGlResources()
                 done.countDown()
             }
             try {
-                done.await(1000, java.util.concurrent.TimeUnit.MILLISECONDS)
+                done.await(1000, TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
             }
         }
@@ -280,7 +294,6 @@ class VhsGlRenderer(
         }
         if (!hasNewFrame) return
 
-        // Always make a valid surface current before updating texture & drawing offscreen FBOs
         val drawBaseSurface = if (previewEglSurface != EGL14.EGL_NO_SURFACE) previewEglSurface else dummyEglSurface
         core.makeCurrent(drawBaseSurface)
 
@@ -292,19 +305,20 @@ class VhsGlRenderer(
             return
         }
 
+        // Always read fresh display rotation (prevents stale 0° captured during cold-start transition)
+        displayRotationDegrees = displayRotationProvider()
+
         val nowMs = SystemClock.elapsedRealtime()
         val timeSec = (nowMs - startTimeMs) * 0.001f
         val curSettings = settings
         val std = curSettings.tvStandard
         val speed = curSettings.tapeSpeed
 
-        // Decay REC/STOP glitch burst exponentially (~550ms realistic VCR head lock)
         val sinceBurstMs = (nowMs - glitchBurstStartMs).toFloat()
         val glitchBurst = if (sinceBurstMs in 0f..900f) {
             exp(-sinceBurstMs / 210f)
         } else 0f
 
-        // Refresh OSD bitmap texture ~4 Hz (fast enough for blinking REC dot & counter)
         if (nowMs - lastOsdUpdateMs >= 240L) {
             lastOsdUpdateMs = nowMs
             val blink = ((nowMs / 500L) % 2L) == 0L
@@ -326,14 +340,30 @@ class VhsGlRenderer(
             GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, osdRenderer.bitmap, 0)
         }
 
-        // Compute orientation & 4:3 crop scale
-        val rotDeg = if (isFrontCamera) {
-            (sensorOrientation + displayRotationDegrees) % 360
+        // Detect if SurfaceTexture's transform matrix already embeds a 90°/270° rotation
+        // so we never double-rotate on MediaTek / Xiaomi HyperOS Camera2 HALs.
+        val matrixHasAxisSwap = abs(texMatrix[0]) < 0.2f && abs(texMatrix[1]) > 0.8f
+        val matrixAngleDeg = if (matrixHasAxisSwap) {
+            val raw = (atan2(texMatrix[1].toDouble(), texMatrix[0].toDouble()) * 180.0 / PI).roundToInt()
+            ((raw % 360) + 360) % 360
+        } else 0
+
+        val autoRotDeg = if (isFrontCamera) {
+            (sensorOrientation + displayRotationDegrees - matrixAngleDeg + 720) % 360
         } else {
-            (sensorOrientation - displayRotationDegrees + 360) % 360
+            (sensorOrientation - displayRotationDegrees - matrixAngleDeg + 720) % 360
         }
+        val rotDeg = curSettings.rotationOverride.extraDegrees ?: autoRotDeg
         val rotRad = (rotDeg * PI / 180.0).toFloat()
 
+        val dbg = "S:$sensorOrientation D:$displayRotationDegrees M:$matrixAngleDeg → ${rotDeg}°"
+        if (dbg != lastRotDebug) {
+            lastRotDebug = dbg
+            Log.i(TAG, "Camera rotation: $dbg (override=${curSettings.rotationOverride.label})")
+            onRotationDebugUpdated(dbg)
+        }
+
+        // Compute aspect-preserving 4:3 crop
         val rawW = cameraFrameSize.width.toFloat()
         val rawH = cameraFrameSize.height.toFloat()
         val orientedW = if (rotDeg == 90 || rotDeg == 270) rawH else rawW
@@ -346,7 +376,7 @@ class VhsGlRenderer(
         val prevIndex = 1 - currIndex
         GLES30.glBindVertexArray(quadVao)
 
-        // -------- PASS 1: Sensor/CCD capture + 4:3 crop + vertical smear + halation --------
+        // -------- PASS 1: 1980s CCD/lens capture + 4:3 crop + bloom + vertical smear --------
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboIds[currIndex])
         GLES30.glViewport(0, 0, fboW, fboH)
         GLES30.glUseProgram(progPass1)
@@ -379,7 +409,7 @@ class VhsGlRenderer(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass2, "uOsdEnabled"), if (anyOsd) 1f else 0f)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
-        // -------- PASS 3: Composite YIQ VHS degradation --------
+        // -------- PASS 3: Reference-tuned YIQ VHS composite --------
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboIds[3])
         GLES30.glViewport(0, 0, fboW, fboH)
         GLES30.glUseProgram(progPass3)
@@ -389,12 +419,14 @@ class VhsGlRenderer(
         GLES30.glUniform2f(GLES30.glGetUniformLocation(progPass3, "uResolution"), fboW.toFloat(), fboH.toFloat())
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uTime"), timeSec)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uLumaBlurPx"), speed.lumaBlurPx)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uVerticalSoftness"), speed.verticalSoftness)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaBlurPx"), speed.chromaBlurPx)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaShiftPx"), speed.chromaShiftPx)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uRinging"), speed.ringingAmount)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uLumaNoise"), speed.lumaNoise)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaNoise"), speed.chromaNoise)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uLineJitterPx"), speed.lineJitterPx)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uHeadSwitchLines"), speed.headSwitchLines)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uDropoutRate"), speed.dropoutRate)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uSaturation"), speed.saturation)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uTracking"), curSettings.tracking)
@@ -403,7 +435,7 @@ class VhsGlRenderer(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass3, "uChromaHueTint"), std.chromaHueTint)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
-        // -------- PASS 4a: Blit 4:3 VHS frame to Preview Surface (aspect-fit w/ black bars) --------
+        // -------- PASS 4a: Preview blit --------
         if (previewEglSurface != EGL14.EGL_NO_SURFACE && previewWidth > 0 && previewHeight > 0) {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glClearColor(0f, 0f, 0f, 1f)
@@ -431,7 +463,7 @@ class VhsGlRenderer(
             core.swapBuffers(previewEglSurface)
         }
 
-        // -------- PASS 4b: Blit IDENTICAL 4:3 VHS frame to MediaCodec Encoder Surface --------
+        // -------- PASS 4b: Encoder blit --------
         if (isRecording && encoderEglSurface != EGL14.EGL_NO_SURFACE) {
             val frameNs = SystemClock.elapsedRealtimeNanos()
             if (recordingStartNs == 0L) recordingStartNs = frameNs
@@ -452,7 +484,6 @@ class VhsGlRenderer(
             onRecordingFrameEncoded(ptsNs)
         }
 
-        // Swap ping-pong field buffers & toggle parity
         currIndex = prevIndex
         fieldParity = 1.0f - fieldParity
         frameCounter++
@@ -589,7 +620,6 @@ class VhsGlRenderer(
     companion object {
         private const val TAG = "VhsGlRenderer"
         private val QUAD_DATA = floatArrayOf(
-            // x,    y,   u,   v
             -1f, -1f, 0f, 0f,
              1f, -1f, 1f, 0f,
             -1f,  1f, 0f, 1f,

@@ -37,27 +37,25 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug
 
       - name: Copy APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.0.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk VHS-Sh1-v1.0.1.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VHS-Sh1-v1.0.0-apk
-          path: VHS-Sh1-v1.0.0.apk
+          name: VHS-Sh1-v1.0.1-apk
+          path: VHS-Sh1-v1.0.1.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: VHS-Sh1 v1.0.0 (Android 17 / Xiaomi 17T Pro)
-          files: VHS-Sh1-v1.0.0.apk
+          tag_name: v1.0.1
+          name: VHS-Sh1 v1.0.1 (Android 17 / Xiaomi 17T Pro)
+          files: VHS-Sh1-v1.0.1.apk
           generate_release_notes: false
           body: |
-            Autentična VHS kamera za Android 17 (API 37) / Xiaomi 17T Pro.
+            Dorada prema stvarnim VHS referencama iz 1988. + popravak orijentacije + ekspozicija (-/+ EV).
 
-            - **PAL 50i / NTSC 60i** prekidač (zadano PAL 50i)
-            - **SP / LP / EP (SLP)** modovi brzine vrpce
-            - **0.6× / 1× / 5× / prednja** kamera
-            - Višefazni OpenGL ES 3.0 YIQ shader (chroma bleed/delay, ringing, field-weave interlacing, jitter, head-switching noise, oxide dropouts, CCD vertical smear, Tracking + REC/STOP glitch)
-            - Real-time VHS audio DSP (band-pass, saturacija, AGC pumpanje, wow & flutter, tape hiss)
-            - Pixel-matrix OSD spržen u sliku s **nezavisnim prekidačem za isključivanje datuma** i odabirom godine
+            - **Popravljena orijentacija slike** (živi `DisplayListener`, detekcija rotacije u `SurfaceTexture` matrici + ručni `AUTO/0°/90°/180°/270°` u postavkama)
+            - **Hardverska ekspozicija `EV − / +`** (Camera2 `CONTROL_AE_EXPOSURE_COMPENSATION`, s resetom na `0.0` dodirom na vrijednost)
+            - **Slika podešena prema stvarnim 1988 VHS snimkama**: podignuta mliječna crna (`p1 ≈ 0.074`), sunčani highlight clip (`p99 ≈ 0.992`) + kremasti bloom/halacija, čišći dnevni šum u `SP`, autentičnija ~240 TVL mekoća i 629 kHz chroma bleed, tanja head-switching traka na dnu, suptilni zelenkasti blanking rub s lijeve strane
+            - **Ispravljen natpis** tipke prednje kamere (`PR.` umjesto odrezanog `SELF`)

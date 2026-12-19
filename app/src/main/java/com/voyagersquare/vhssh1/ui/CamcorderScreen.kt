@@ -3,13 +3,13 @@ package com.voyagersquare.vhssh1.ui
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,8 +30,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Slider
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.voyagersquare.vhssh1.LensOption
 import com.voyagersquare.vhssh1.R
+import com.voyagersquare.vhssh1.RotationOverride
 import com.voyagersquare.vhssh1.TapeSpeed
 import com.voyagersquare.vhssh1.TvStandard
 import com.voyagersquare.vhssh1.VhsUiState
@@ -71,7 +74,6 @@ private val PanelBg = Color(0xFF151519)
 private val ButtonIdleBg = Color(0xFF202026)
 private val ButtonActiveBg = Color(0xFF33302A)
 private val BorderSubtle = Color(0xFF2D2D35)
-private val BorderActive = Color(0xFFE5B552)
 private val TextMain = Color(0xFFECE7DA)
 private val TextMuted = Color(0xFF8C887E)
 private val LedRed = Color(0xFFE53128)
@@ -89,10 +91,13 @@ fun CamcorderScreen(
     onSelectStandard: (TvStandard) -> Unit,
     onSelectSpeed: (TapeSpeed) -> Unit,
     onSelectLens: (LensOption) -> Unit,
+    onExposureDelta: (Int) -> Unit,
+    onExposureReset: () -> Unit,
     onTrackingChange: (Float) -> Unit,
     onToggleOsd: () -> Unit,
     onToggleDate: () -> Unit,
     onSelectYear: (Int?) -> Unit,
+    onSelectRotation: (RotationOverride) -> Unit,
     onToggleSettings: () -> Unit,
     onDismissMessage: () -> Unit
 ) {
@@ -118,7 +123,7 @@ fun CamcorderScreen(
                     onSelectSpeed = onSelectSpeed,
                     onSelectLens = onSelectLens,
                     modifier = Modifier
-                        .width(116.dp)
+                        .width(120.dp)
                         .fillMaxHeight()
                 )
 
@@ -152,17 +157,18 @@ fun CamcorderScreen(
                     uiState = uiState,
                     trackingOpen = showTrackingDrawer,
                     onToggleRecord = onToggleRecord,
+                    onExposureDelta = onExposureDelta,
+                    onExposureReset = onExposureReset,
                     onToggleOsd = onToggleOsd,
                     onToggleDate = onToggleDate,
                     onToggleTracking = { showTrackingDrawer = !showTrackingDrawer },
                     onToggleSettings = onToggleSettings,
                     modifier = Modifier
-                        .width(126.dp)
+                        .width(134.dp)
                         .fillMaxHeight()
                 )
             }
         } else {
-            // Adaptive portrait 4:3 layout for Android 17 resizeable / handheld portrait use
             Column(modifier = Modifier.fillMaxSize()) {
                 PortraitTopBar(
                     uiState = uiState,
@@ -201,6 +207,8 @@ fun CamcorderScreen(
                     uiState = uiState,
                     trackingOpen = showTrackingDrawer,
                     onToggleRecord = onToggleRecord,
+                    onExposureDelta = onExposureDelta,
+                    onExposureReset = onExposureReset,
                     onToggleOsd = onToggleOsd,
                     onToggleDate = onToggleDate,
                     onToggleTracking = { showTrackingDrawer = !showTrackingDrawer },
@@ -209,14 +217,13 @@ fun CamcorderScreen(
             }
         }
 
-        // Slide-over retro Tracking bar
         AnimatedVisibility(
             visible = showTrackingDrawer && !uiState.isSettingsOpen,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (isLandscape) 16.dp else 132.dp)
+                .padding(bottom = if (isLandscape) 16.dp else 160.dp)
         ) {
             TrackingBar(
                 tracking = uiState.settings.tracking,
@@ -225,7 +232,6 @@ fun CamcorderScreen(
             )
         }
 
-        // Settings overlay (date year override, date toggle, OSD toggle, PAL/NTSC)
         AnimatedVisibility(
             visible = uiState.isSettingsOpen,
             enter = fadeIn(),
@@ -237,6 +243,9 @@ fun CamcorderScreen(
                 onToggleOsd = onToggleOsd,
                 onToggleDate = onToggleDate,
                 onSelectYear = onSelectYear,
+                onSelectRotation = onSelectRotation,
+                onExposureDelta = onExposureDelta,
+                onExposureReset = onExposureReset,
                 onTrackingChange = onTrackingChange,
                 onClose = onToggleSettings
             )
@@ -299,11 +308,10 @@ private fun LeftDeck(
         modifier = modifier
             .background(PanelBg)
             .border(width = 1.dp, color = BorderSubtle)
-            .padding(horizontal = 10.dp, vertical = 14.dp),
+            .padding(horizontal = 9.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Brand / Model badge
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "VHS-SH1",
@@ -313,14 +321,12 @@ private fun LeftDeck(
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 1.sp
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            // TV Standard Switcher (PAL / NTSC)
+            Spacer(modifier = Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TvStandard.entries.forEach { std ->
-                    val selected = uiState.settings.tvStandard == std
                     CamKey(
                         label = std.label,
-                        selected = selected,
+                        selected = uiState.settings.tvStandard == std,
                         enabled = !uiState.isRecording,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -332,19 +338,17 @@ private fun LeftDeck(
             }
         }
 
-        // Tape Speed Selector (SP / LP / EP)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             SectionLabel("VKP / MOD")
             TapeSpeed.entries.forEach { speed ->
-                val selected = uiState.settings.tapeSpeed == speed
                 CamKey(
                     label = speed.label,
                     subLabel = speed.subLabel,
-                    selected = selected,
+                    selected = uiState.settings.tapeSpeed == speed,
                     accent = if (speed == TapeSpeed.EP) LedAmber else LedGreen,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -355,10 +359,9 @@ private fun LeftDeck(
             }
         }
 
-        // Lens Selector (0.6x / 1x / 5x / SELFI)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             SectionLabel("OBJEKTIV")
@@ -393,6 +396,8 @@ private fun RightDeck(
     uiState: VhsUiState,
     trackingOpen: Boolean,
     onToggleRecord: () -> Unit,
+    onExposureDelta: (Int) -> Unit,
+    onExposureReset: () -> Unit,
     onToggleOsd: () -> Unit,
     onToggleDate: () -> Unit,
     onToggleTracking: () -> Unit,
@@ -404,44 +409,62 @@ private fun RightDeck(
         modifier = modifier
             .background(PanelBg)
             .border(width = 1.dp, color = BorderSubtle)
-            .padding(horizontal = 10.dp, vertical = 14.dp),
+            .padding(horizontal = 9.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top toggles: OSD & DATUM (independent!)
+        // Independent OSD & DATUM toggles side-by-side + Exposure row below
         Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            CamKey(
-                label = "OSD",
-                subLabel = if (uiState.settings.showOsd) "UKLJ" else "ISKLJ",
-                selected = uiState.settings.showOsd,
-                accent = LedGreen,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                CamKey(
+                    label = "OSD",
+                    subLabel = if (uiState.settings.showOsd) "ON" else "OFF",
+                    selected = uiState.settings.showOsd,
+                    accent = LedGreen,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleOsd()
+                    }
+                )
+                CamKey(
+                    label = "DAT",
+                    subLabel = if (uiState.settings.showDate) "${uiState.settings.effectiveYear()}" else "OFF",
+                    selected = uiState.settings.showDate,
+                    accent = LedAmber,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleDate()
+                    }
+                )
+            }
+
+            // Hardware Exposure (- / + EV) compact bar
+            ExposureStrip(
+                exposureEv = uiState.currentExposureEv,
+                onMinus = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleOsd()
-                }
-            )
-            CamKey(
-                label = "DATUM",
-                subLabel = if (uiState.settings.showDate) {
-                    "${uiState.settings.effectiveYear()}"
-                } else {
-                    "ISKLJ"
+                    onExposureDelta(-1)
                 },
-                selected = uiState.settings.showDate,
-                accent = LedAmber,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
+                onPlus = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleDate()
+                    onExposureDelta(1)
+                },
+                onReset = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onExposureReset()
                 }
             )
         }
 
-        // Giant Physical REC / STOP Button + timer
+        // Physical REC / STOP Button + timer
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             RecButton(
                 isRecording = uiState.isRecording,
@@ -450,7 +473,7 @@ private fun RightDeck(
                     onToggleRecord()
                 }
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = if (uiState.isRecording) formatElapsed(uiState.recordingElapsedMs) else "STBY",
                 color = if (uiState.isRecording) LedRed else TextMuted,
@@ -460,9 +483,9 @@ private fun RightDeck(
             )
         }
 
-        // Bottom controls: Tracking & Date/Settings
-        Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        // Bottom controls: Tracking & Settings
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             CamKey(
@@ -470,21 +493,95 @@ private fun RightDeck(
                 subLabel = String.format(Locale.US, "%+.1f", uiState.settings.tracking),
                 selected = trackingOpen || kotlin.math.abs(uiState.settings.tracking) > 0.05f,
                 accent = LedGreen,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f),
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggleTracking()
                 }
             )
             CamKey(
-                label = "GODINA",
-                subLabel = uiState.settings.yearOverride?.toString() ?: "SADA",
+                label = "POST.",
+                subLabel = if (uiState.settings.rotationOverride == RotationOverride.AUTO) "AUTO" else uiState.settings.rotationOverride.label,
                 selected = uiState.isSettingsOpen,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f),
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggleSettings()
                 }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExposureStrip(
+    exposureEv: Float,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val active = kotlin.math.abs(exposureEv) > 0.05f
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(ButtonIdleBg)
+            .border(1.dp, if (active) LedAmber else BorderSubtle, RoundedCornerShape(4.dp))
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = 28.dp, height = 30.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xFF2B2B33))
+                .clickable(onClick = onMinus)
+        ) {
+            Text(
+                text = "−",
+                color = TextMain,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onReset)
+        ) {
+            Text(
+                text = "EV",
+                color = TextMuted,
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = String.format(Locale.US, "%+.1f", exposureEv),
+                color = if (active) LedAmber else TextMain,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = 28.dp, height = 30.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xFF2B2B33))
+                .clickable(onClick = onPlus)
+        ) {
+            Text(
+                text = "+",
+                color = TextMain,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
             )
         }
     }
@@ -559,52 +656,67 @@ private fun PortraitBottomDeck(
     uiState: VhsUiState,
     trackingOpen: Boolean,
     onToggleRecord: () -> Unit,
+    onExposureDelta: (Int) -> Unit,
+    onExposureReset: () -> Unit,
     onToggleOsd: () -> Unit,
     onToggleDate: () -> Unit,
     onToggleTracking: () -> Unit,
     onToggleSettings: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(PanelBg)
-            .padding(horizontal = 12.dp, vertical = 18.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CamKey(
-            label = "OSD",
-            subLabel = if (uiState.settings.showOsd) "ON" else "OFF",
-            selected = uiState.settings.showOsd,
-            accent = LedGreen,
-            modifier = Modifier.width(58.dp),
-            onClick = onToggleOsd
+        ExposureStrip(
+            exposureEv = uiState.currentExposureEv,
+            onMinus = { onExposureDelta(-1) },
+            onPlus = { onExposureDelta(1) },
+            onReset = onExposureReset,
+            modifier = Modifier.width(180.dp)
         )
-        CamKey(
-            label = "DATUM",
-            subLabel = if (uiState.settings.showDate) "${uiState.settings.effectiveYear()}" else "OFF",
-            selected = uiState.settings.showDate,
-            accent = LedAmber,
-            modifier = Modifier.width(62.dp),
-            onClick = onToggleDate
-        )
-        RecButton(
-            isRecording = uiState.isRecording,
-            onClick = onToggleRecord
-        )
-        CamKey(
-            label = "TRK",
-            selected = trackingOpen || kotlin.math.abs(uiState.settings.tracking) > 0.05f,
-            accent = LedGreen,
-            modifier = Modifier.width(56.dp),
-            onClick = onToggleTracking
-        )
-        CamKey(
-            label = "POST.",
-            selected = uiState.isSettingsOpen,
-            modifier = Modifier.width(58.dp),
-            onClick = onToggleSettings
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CamKey(
+                label = "OSD",
+                subLabel = if (uiState.settings.showOsd) "ON" else "OFF",
+                selected = uiState.settings.showOsd,
+                accent = LedGreen,
+                modifier = Modifier.width(56.dp),
+                onClick = onToggleOsd
+            )
+            CamKey(
+                label = "DAT",
+                subLabel = if (uiState.settings.showDate) "${uiState.settings.effectiveYear()}" else "OFF",
+                selected = uiState.settings.showDate,
+                accent = LedAmber,
+                modifier = Modifier.width(56.dp),
+                onClick = onToggleDate
+            )
+            RecButton(
+                isRecording = uiState.isRecording,
+                onClick = onToggleRecord
+            )
+            CamKey(
+                label = "TRK",
+                selected = trackingOpen || kotlin.math.abs(uiState.settings.tracking) > 0.05f,
+                accent = LedGreen,
+                modifier = Modifier.width(56.dp),
+                onClick = onToggleTracking
+            )
+            CamKey(
+                label = "POST.",
+                selected = uiState.isSettingsOpen,
+                modifier = Modifier.width(58.dp),
+                onClick = onToggleSettings
+            )
+        }
     }
 }
 
@@ -685,12 +797,12 @@ private fun CamKey(
             .background(bg)
             .border(1.dp, border, RoundedCornerShape(4.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .padding(horizontal = 3.dp, vertical = 6.dp)
     ) {
         Text(
             text = label,
             color = textColor,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
             maxLines = 1
@@ -770,10 +882,13 @@ private fun SettingsOverlay(
     onToggleOsd: () -> Unit,
     onToggleDate: () -> Unit,
     onSelectYear: (Int?) -> Unit,
+    onSelectRotation: (RotationOverride) -> Unit,
+    onExposureDelta: (Int) -> Unit,
+    onExposureReset: () -> Unit,
     onTrackingChange: (Float) -> Unit,
     onClose: () -> Unit
 ) {
-    val years = remember { listOf<Int?>(null) + (1988..2006).toList() }
+    val years = remember { listOf<Int?>(null) + (1985..2006).toList() }
     val currentSystemYear = remember { LocalDate.now().year }
 
     Box(
@@ -785,13 +900,14 @@ private fun SettingsOverlay(
     ) {
         Column(
             modifier = Modifier
-                .width(420.dp)
+                .width(440.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(PanelBg)
                 .border(1.5.dp, LedAmber, RoundedCornerShape(8.dp))
                 .clickable(enabled = false) {}
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -799,13 +915,54 @@ private fun SettingsOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "POSTAVKE KAMERE",
+                    text = "POSTAVKE KAMERE (v1.0.1)",
                     color = LedAmber,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
                 CamKey(label = "OK", selected = true, onClick = onClose, modifier = Modifier.width(48.dp))
+            }
+
+            // Orientation override + diagnostic info
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    text = "ORIJENTACIJA (${uiState.rotationDebugInfo.ifEmpty { "AUTO" }})",
+                    color = TextMain,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    RotationOverride.entries.forEach { rot ->
+                        CamKey(
+                            label = rot.label,
+                            selected = uiState.settings.rotationOverride == rot,
+                            accent = LedGreen,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSelectRotation(rot) }
+                        )
+                    }
+                }
+            }
+
+            // Exposure row inside settings
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("EKSPOZICIJA (EV)", color = TextMain, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                ExposureStrip(
+                    exposureEv = uiState.currentExposureEv,
+                    onMinus = { onExposureDelta(-1) },
+                    onPlus = { onExposureDelta(1) },
+                    onReset = onExposureReset,
+                    modifier = Modifier.width(150.dp)
+                )
             }
 
             Row(
@@ -814,8 +971,8 @@ private fun SettingsOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("Prikaz OSD-a na snimci", color = TextMain, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-                    Text("REC / STBY, SP/LP/EP, brojač, baterija", color = TextMuted, fontSize = 10.sp)
+                    Text("Prikaz OSD-a na snimci", color = TextMain, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Text("REC / STBY, SP/LP/EP, brojač, baterija", color = TextMuted, fontSize = 9.sp)
                 }
                 Switch(
                     checked = uiState.settings.showOsd,
@@ -830,8 +987,8 @@ private fun SettingsOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("Datum i sat na snimci", color = TextMain, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-                    Text("Nezavisno od OSD-a (uključeno / isključeno)", color = TextMuted, fontSize = 10.sp)
+                    Text("Datum i sat na snimci", color = TextMain, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Text("Nezavisno od OSD-a (uključeno / isključeno)", color = TextMuted, fontSize = 9.sp)
                 }
                 Switch(
                     checked = uiState.settings.showDate,
@@ -840,15 +997,15 @@ private fun SettingsOverlay(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
                     text = "GODINA DATUMA (${uiState.settings.effectiveYear()}.)",
                     color = TextMain,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     items(years) { year ->
                         val label = year?.toString() ?: "SADA ($currentSystemYear)"
                         val selected = uiState.settings.yearOverride == year
@@ -870,7 +1027,7 @@ private fun SettingsOverlay(
                 Text(
                     text = "TRACKING: ${String.format(Locale.US, "%+.2f", uiState.settings.tracking)}",
                     color = TextMuted,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace
                 )
                 CamKey(

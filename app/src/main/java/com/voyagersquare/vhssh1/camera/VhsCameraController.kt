@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import android.util.Range
+import android.util.Rational
 import android.util.Size
 import android.view.Surface
 import com.voyagersquare.vhssh1.LensOption
@@ -27,6 +28,9 @@ data class CameraCapabilitiesInfo(
     val availableLenses: List<LensOption>,
     val minZoomRatio: Float,
     val maxZoomRatio: Float,
+    val minExposureIndex: Int,
+    val maxExposureIndex: Int,
+    val exposureStepEv: Float,
     val sensorOrientation: Int,
     val isFrontCamera: Boolean,
     val selectedSize: Size
@@ -37,7 +41,7 @@ data class CameraCapabilitiesInfo(
  *
  * Deliberately disables aggressive modern sharpening, heavy denoising, and EIS/HDR tone mapping
  * where the HAL supports it so the downstream GLSL YIQ/VHS pipeline receives natural analog-like
- * raw optical frames.
+ * raw optical frames, and exposes real hardware AE exposure compensation (- / + EV).
  */
 class VhsCameraController(
     context: Context,
@@ -61,6 +65,7 @@ class VhsCameraController(
     private var backZoomRange: Range<Float> = Range(1.0f, 5.0f)
 
     private var currentZoomRatio: Float = 1.0f
+    private var currentExposureIndex: Int = 0
     private var currentStandard: TvStandard = TvStandard.PAL_50I
     private var currentLens: LensOption = LensOption.MAIN
 
@@ -145,12 +150,14 @@ class VhsCameraController(
     fun openCamera(
         surfaceTexture: SurfaceTexture,
         lens: LensOption,
-        tvStandard: TvStandard
+        tvStandard: TvStandard,
+        exposureIndex: Int = currentExposureIndex
     ) {
         startThread()
         currentSurfaceTexture = surfaceTexture
         currentLens = lens
         currentStandard = tvStandard
+        currentExposureIndex = exposureIndex
 
         val targetId = if (lens.isFront) {
             frontCameraId ?: backCameraId
@@ -175,6 +182,11 @@ class VhsCameraController(
             currentCharacteristics = chars
             val zoomRange = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
                 ?: Range(1.0f, 4.0f)
+            val expRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+                ?: Range(0, 0)
+            val expStep: Rational = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+                ?: Rational(1, 3)
+            val expStepFloat = if (expStep.denominator != 0) expStep.toFloat() else (1f / 3f)
             val chosenSize = chooseOptimalSize(chars)
             val sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
             val isFront = chars.get(CameraCharacteristics.LENS_FACING) ==
@@ -184,6 +196,7 @@ class VhsCameraController(
                 zoomRange.lower,
                 zoomRange.upper
             )
+            currentExposureIndex = exposureIndex.coerceIn(expRange.lower, expRange.upper)
 
             surfaceTexture.setDefaultBufferSize(chosenSize.width, chosenSize.height)
             targetSurface?.release()
@@ -194,6 +207,9 @@ class VhsCameraController(
                     availableLenses = getAvailableLenses(),
                     minZoomRatio = zoomRange.lower,
                     maxZoomRatio = zoomRange.upper,
+                    minExposureIndex = expRange.lower,
+                    maxExposureIndex = expRange.upper,
+                    exposureStepEv = expStepFloat,
                     sensorOrientation = sensorOrientation,
                     isFrontCamera = isFront,
                     selectedSize = chosenSize
@@ -239,8 +255,6 @@ class VhsCameraController(
             ?.filter { it.width >= 640 && it.height >= 480 }
             ?: return Size(1280, 960)
 
-        // Prefer native 4:3 near 1280x960..1440x1080 so we have clean oversampling for our
-        // 768x576 (PAL) / 640x480 (NTSC) YIQ shaders without wasting bandwidth on 4K/8K.
         val exactFourThree = candidates.filter {
             val ratio = it.width.toFloat() / it.height.toFloat()
             abs(ratio - (4f / 3f)) < 0.04f && it.width in 960..1920
@@ -318,7 +332,6 @@ class VhsCameraController(
         chars: CameraCharacteristics,
         standard: TvStandard
     ) {
-        // Organic video AF (slightly hunting camcorder feel rather than photo snap)
         val afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: intArrayOf()
         when {
             afModes.contains(CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO) ->
@@ -327,7 +340,7 @@ class VhsCameraController(
                 builder.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
         }
 
-        // Disable aggressive edge sharpening so analog ringing/halo comes purely from our VHS shader
+        // Disable aggressive edge sharpening so softness + ringing come purely from the analog VHS shader
         val edgeModes = chars.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: intArrayOf()
         if (edgeModes.contains(CameraMetadata.EDGE_MODE_OFF)) {
             builder.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
@@ -335,7 +348,6 @@ class VhsCameraController(
             builder.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_FAST)
         }
 
-        // Minimal noise reduction to preserve natural optical texture
         val nrModes = chars.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES) ?: intArrayOf()
         if (nrModes.contains(CameraMetadata.NOISE_REDUCTION_MODE_MINIMAL)) {
             builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_MINIMAL)
@@ -343,7 +355,6 @@ class VhsCameraController(
             builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
         }
 
-        // Turn off heavy electronic stabilization (authentic handheld camcorder sway!)
         val eisModes = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES) ?: intArrayOf()
         if (eisModes.contains(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF)) {
             builder.set(
@@ -352,17 +363,22 @@ class VhsCameraController(
             )
         }
 
-        // Auto exposure / white balance enabled for genuine camcorder pumping
         builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
         builder.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
 
-        // Frame rate matched to PAL (50/25) or NTSC (60/30)
+        // Apply hardware AE exposure compensation (- / + EV)
+        val expRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        if (expRange != null && expRange.lower < expRange.upper) {
+            val clampedExp = currentExposureIndex.coerceIn(expRange.lower, expRange.upper)
+            currentExposureIndex = clampedExp
+            builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, clampedExp)
+        }
+
         chooseFpsRange(chars, standard)?.let { fpsRange ->
             builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange)
             Log.i(TAG, "Set AE FPS range $fpsRange for ${standard.label}")
         }
 
-        // Zoom ratio for 0.6x / 1x / 5x Leica triple lenses on Xiaomi 17T Pro
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val range = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
             if (range != null) {
@@ -370,6 +386,24 @@ class VhsCameraController(
                 currentZoomRatio = clamped
                 builder.set(CaptureRequest.CONTROL_ZOOM_RATIO, clamped)
             }
+        }
+    }
+
+    fun setExposureCompensation(index: Int) {
+        val chars = currentCharacteristics ?: return
+        val expRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: return
+        val clamped = index.coerceIn(expRange.lower, expRange.upper)
+        currentExposureIndex = clamped
+
+        val builder = previewRequestBuilder ?: return
+        val session = captureSession ?: return
+        val handler = backgroundHandler ?: return
+
+        builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, clamped)
+        try {
+            session.setRepeatingRequest(builder.build(), null, handler)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed updating exposure compensation", e)
         }
     }
 
