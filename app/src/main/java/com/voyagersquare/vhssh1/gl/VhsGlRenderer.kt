@@ -433,8 +433,7 @@ class VhsGlRenderer(
         val anyOsd = curSettings.showOsd ||
             curSettings.showDate ||
             showZoomNow ||
-            nowMs < osdHintUntilMs ||
-            kotlin.math.abs(curSettings.tracking) > 0.04f
+            nowMs < osdHintUntilMs
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPass2, "uOsdEnabled"), if (anyOsd) 1f else 0f)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 

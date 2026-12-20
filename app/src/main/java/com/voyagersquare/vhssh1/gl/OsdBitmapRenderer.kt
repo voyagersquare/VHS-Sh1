@@ -116,18 +116,6 @@ class OsdBitmapRenderer(
             drawText(zoomText, (width - textWidth(zoomText, 1)) / 2, by + 12, AMBER_SOFT, scale = 1)
         }
 
-        // Brief tracking adjustment bar like an old VCR/camcorder
-        if (kotlin.math.abs(trackingOffset) > 0.04f) {
-            drawText("TRK", 22, height - 66, GREEN_OSD, scale = 1)
-            val barX = 48
-            val barY = height - 66
-            val barW = 80
-            fillRect(barX - 1, barY - 1, barW + 2, 9, BLACK_OUTLINE)
-            fillRect(barX, barY, barW, 7, Color.argb(140, 20, 40, 20))
-            val knobX = barX + (((trackingOffset + 1f) * 0.5f) * (barW - 6)).toInt()
-            fillRect(knobX.coerceIn(barX, barX + barW - 6), barY, 6, 7, GREEN_OSD)
-        }
-
         if (osdModeHint != null) {
             val w = textWidth(osdModeHint, 2)
             drawText(osdModeHint, (width - w) / 2, height / 2 - 8, WHITE_OSD, scale = 2)
